@@ -1026,6 +1026,7 @@
                 + '.financial-extra-name, .financial-extra-type, .financial-extra-qty, .financial-extra-price, '
                 + '#addFinancialExtraCostRowBtn, .financial-extra-remove, '
                 + '#marketFeeSellerCharacter, #marketFeeBrokerPercent, #marketFeeSafetyTaxPercent, '
+                + '.category-apply-btn, '
                 + 'input[data-type-id], select[data-type-id], textarea[data-type-id]'
             );
             if (!editableTarget) {

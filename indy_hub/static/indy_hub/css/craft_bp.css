@@ -2862,32 +2862,56 @@ html[data-theme="darkly"] .craft-header-icon {
     background: rgba(var(--bs-success-rgb), 0.06);
 }
 
-.craft-stock-kpis {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+/* Stock sections follow their order of use; Bootstrap owns component styling. */
+#stock-pane .craft-stock-workspace,
+#stock-pane .craft-stock-overview,
+#stock-pane .craft-stock-scope,
+#stock-pane .craft-stock-allocation-toolbar {
+    min-width: 0;
+}
+
+#stock-pane .craft-stock-overview [id^="stockSummary"] {
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+}
+
+#stock-pane .craft-stock-allocation-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
     gap: 0.75rem;
 }
 
-.craft-stock-kpi-card {
-    background: var(--bs-secondary-bg);
-    border: 1px solid var(--bs-border-color);
-    border-radius: 0.75rem;
-    padding: 0.9rem 1rem;
+#stock-pane .craft-stock-allocation-actions {
+    display: inline-flex;
+    flex-shrink: 0;
+    min-width: 0;
 }
 
-.craft-stock-kpi-label {
-    font-size: 0.75rem;
-    font-weight: 700;
-    letter-spacing: 0.04em;
-    text-transform: uppercase;
-    color: var(--bs-secondary-color);
+#stock-pane .craft-stock-allocation-actions .btn {
+    white-space: normal;
 }
 
-.craft-stock-kpi-value {
-    margin-top: 0.35rem;
-    font-size: 1.15rem;
-    font-weight: 700;
-    color: var(--bs-body-color);
+@media (max-width: 575.98px) {
+    #stock-pane .craft-stock-allocation-toolbar {
+        align-items: stretch;
+    }
+
+    #stock-pane .craft-stock-allocation-actions {
+        width: 100%;
+    }
+
+    #stock-pane .craft-stock-allocation-actions .btn {
+        flex: 1 1 0;
+    }
+}
+
+@container craft-stack (max-width: 820px) {
+    #stock-pane .craft-stock-table thead {
+        width: 1px !important;
+        max-width: 1px;
+    }
 }
 
 .craft-stock-table-wrap {
@@ -2903,8 +2927,72 @@ html[data-theme="darkly"] .craft-header-icon {
 }
 
 .craft-stock-table td,
-.craft-stock-table th {
+.craft-stock-table thead th {
     vertical-align: middle;
+    padding: 0.75rem;
+    font-variant-numeric: tabular-nums;
+}
+
+.craft-stock-table thead th {
+    overflow-wrap: normal;
+}
+
+.craft-stock-table td.text-end {
+    overflow-wrap: normal;
+    white-space: nowrap;
+}
+
+.craft-stock-col-item {
+    width: 23%;
+}
+
+.craft-stock-col-required,
+.craft-stock-col-remaining {
+    width: 10%;
+}
+
+.craft-stock-col-available,
+.craft-stock-col-value {
+    width: 12%;
+}
+
+.craft-stock-col-use {
+    width: 18%;
+}
+
+.craft-stock-col-breakdown {
+    width: 15%;
+}
+
+.craft-stock-use-cell {
+    text-align: center;
+}
+
+.craft-stock-table .craft-stock-allocation-control {
+    display: inline-flex;
+    flex-wrap: nowrap;
+    width: 11rem;
+    max-width: 100%;
+    vertical-align: middle;
+}
+
+.craft-stock-table .craft-stock-allocation-control .craft-stock-allocation-input {
+    flex: 1 1 auto;
+    width: 1%;
+    min-width: 0;
+    max-width: none;
+}
+
+.craft-stock-max-btn {
+    flex-shrink: 0;
+}
+
+.craft-stock-breakdown {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.25rem;
+    text-align: left;
 }
 
 /* ========== RESPONSIVE ADJUSTMENTS ========== */
@@ -2996,10 +3084,6 @@ html[data-theme="darkly"] .craft-header-icon {
     }
 
     .craft-decision-metrics {
-        grid-template-columns: repeat(2, 1fr);
-    }
-
-    .craft-stock-kpis {
         grid-template-columns: repeat(2, 1fr);
     }
 
@@ -3635,6 +3719,10 @@ html[data-theme="darkly"] #blueprintSearchInput {
 }
 
 @container craft-stack (max-width: 820px) {
+    .craft-stock-table colgroup {
+        display: none;
+    }
+
     .craft-stackable-table,
     .craft-stackable-table thead,
     .craft-stackable-table tbody,
@@ -3770,6 +3858,18 @@ html[data-theme="darkly"] #blueprintSearchInput {
     .craft-stackable-table tbody tr.craft-stock-section-row td::before,
     .craft-stackable-table tbody tr.craft-decision-section-row td::before {
         display: none;
+    }
+
+    #build-pane .craft-build-category-row {
+        background: transparent;
+        border: 0;
+        padding: 0;
+        box-shadow: none;
+    }
+
+    #build-pane .craft-build-category-row th {
+        display: block;
+        text-align: left;
     }
 
     .craft-stackable-table tbody td input[type="number"],

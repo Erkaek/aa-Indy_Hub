@@ -231,7 +231,17 @@ def serve(directory: Path, redis_socket: str) -> None:
         "fixture-builder", "fixture@example.invalid", "fixture-only"
     )
     assign_main_character(user, character_id=99000001)
-    for type_id, quantity in ((29992, 50), (34317, 100), (future_product_id, 3)):
+    for type_id, quantity in (
+        (29992, 30),
+        (34317, 150),
+        (future_product_id, 3),
+        (34, 55_500_556),
+        (35, 25_390_412),
+        (36, 6_215_116),
+        (37, 1_191_998),
+        (38, 321_556),
+        (39, 138_812),
+    ):
         CachedCharacterAsset.objects.create(
             user=user,
             character_id=99000001,
@@ -240,6 +250,14 @@ def serve(directory: Path, redis_socket: str) -> None:
             location_id=60003760,
             location_flag="Hangar",
         )
+    CachedCharacterAsset.objects.create(
+        user=user,
+        character_id=99000001,
+        type_id=29992,
+        quantity=20,
+        location_id=60008494,
+        location_flag="Hangar",
+    )
     structures = []
     for name, hull_type_id, rigs in (
         ("Fixture Raitaru hull", 35825, []),
