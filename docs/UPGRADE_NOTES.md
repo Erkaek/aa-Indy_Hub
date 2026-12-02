@@ -1,194 +1,73 @@
 # Indy Hub — Upgrade Notes
 
-This guide covers version `1.19.0`, followed by upgrade guidance for older
-releases. Read [the change summary](../CHANGELOG.md#1190---2026-11-24) and select
-the release you actually intend to install.
+Follow the procedure for your installed version below.
 
 ## Upgrading from 1.18.3 to 1.19.0
 
-- Use Alliance Auth 5, Python 3.12+ and `django-esi>=10.2,<11`.
-  Python 3.14 also requires Django 5.2.8+. Check the other apps in the shared
-  environment before changing its interpreter or dependencies.
-- Run the standard upgrade, migrations and `collectstatic` procedure below.
-  Migration `0117` adds the saved per-character market broker fee; `0118` adds
-  persistent global SDE industry-qualification evidence; `0119` adds derived
-  static location names. Do not rewrite or replay published migrations.
-- Configure the [dedicated prefork worker and route](deployment/README.md#worker-configuration).
-  Preserve other apps' routes and review pending messages before changing queue
-  consumers. Indy Hub tasks already in an old queue are not rerouted automatically.
-- Restart web, Beat and all workers after deploying code. The industry-rule
-  bundle is loaded by processes: restarting only the web server is insufficient.
-- The new ten-minute industry compatibility task qualifies unknown SDE builds
-  from their official industrial content, without a release for every build.
-  Allow outbound HTTPS to the official CCP static-data archive host, or run
-  `python manage.py check_industry_rules --archive /path/to/official-jsonl.zip`.
-  Use `python manage.py check_industry_rules --status` for diagnostics; see the
-  [global check](INDUSTRY_RULES.md#automatic-global-compatibility-check).
-- Do not purge shared tokens, flush Redis or replace saved recipe snapshots.
-  Derived structure caches and project payloads refresh by version; see
-  [industry cache compatibility](INDUSTRY_RULES.md#derived-caches-and-saved-projects).
-- The ESI page stays passive. Role renewal uses current ownership/corporation and
-  a full ESI response for stale roles. In development, stopped Celery processes
-  can still leave roles unverified until the existing refresh task runs.
+Requires Alliance Auth 5, Python 3.12+, django-esi 10.2+ and django-eveonline-sde 2.
+The install command below updates Python dependencies.
 
-The corrected industrial rules include biochemical Molecular-Forged Materials,
-Thukker and exact rig targeting. Recursive demand now recomputes descendants after
-stock/efficiency changes. The original reporter's exact Fuel Block workspace is
-still not qualified; these fixes do not establish that player's configuration.
+1. Back up the Alliance Auth database and stop Celery Beat and workers.
 
-> Released Indy Hub 1.18.3 also requires Alliance Auth 5; the Python and django-esi
-> requirements above describe version 1.19.0.
+1. Activate the Alliance Auth virtual environment and open the directory
+   containing `manage.py`.
 
-## django-esi compatibility (1.19.0)
+1. Use a prefork worker to enforce Indy Hub's task time limits. An existing
+   shared prefork worker is sufficient. If your workers must remain on threads,
+   use the [dedicated worker setup](deployment/README.md#worker-configuration).
 
-Indy Hub now requires `django-esi>=10.2,<11`. Compatibility checks cover
-10.2.0 with the current 2026-11-19 compatibility date. Review the dependency constraints of other installed
-Alliance Auth apps when upgrading the shared environment.
+1. If django-eveonline-sde 2.x is not already installed with its SDE data loaded,
+   follow its [official installation instructions](https://github.com/Solar-Helix-Independent-Transport/django-eveonline-sde#setup)
+   before continuing.
+
+1. Run these commands. Stop if a command fails:
+
+   ```bash
+   python -m pip install --upgrade 'indy-hub==1.19.0'
+   python -m pip check
+   python manage.py migrate
+   python manage.py collectstatic --noinput
+   ```
+
+1. Restart gunicorn, Celery Beat and all Celery workers.
+
+1. Open Indy Hub and check that your pages and projects load normally.
+   The automatic SDE check is scheduled every ten minutes; industry calculations
+   become available once it succeeds.
+
+For Docker, set `indy-hub==1.19.0` in `conf/requirements.txt` and rebuild your
+Alliance Auth image instead of running `pip install` inside a container. Run the
+same Django commands in your gunicorn container (`auth` may replace
+`python manage.py`), then start/recreate the application containers with the new
+image. Keep Beat and workers stopped until the Django commands have completed.
+
+### If industry calculations remain unavailable
+
+Run this diagnostic in the Alliance Auth environment:
 
 ```bash
-pip install --upgrade 'django-esi>=10.2,<11'
-pip check
+python manage.py check_industry_rules --status
 ```
 
-Restart the web and Celery processes after updating so they load the new library.
-This dependency update introduces no Indy Hub migration. django-esi 10 replaces
-its OpenAPI HTTP transport with `httpx2`; custom clients must use that transport.
+See [industry compatibility troubleshooting](INDUSTRY_RULES.md#automatic-global-compatibility-check)
+for the reported error. The compatibility check normally runs automatically;
+there is no recurring manual qualification step.
 
-## SDE REST and station names (1.19.0)
-
-Install `django-eveonline-sde>=2,<3` with its modeltranslation/Brotli dependencies.
-Back up the database, stop workers/Beat, apply SDE migration 0040, and load/check
-SDE through `python manage.py esde_load_sde` (`--plan` previews the import).
-The default source is CCP's REST API. The upstream recommended update check is
-hourly (`crontab(minute="30")`), retaining the existing periodic task name.
-Restart all processes afterwards. Do not flush Redis or discard project caches.
-
-Industry-rule qualification reads the immutable REST release recorded by the
-installed SDE sections. It downloads only the eight reference tables and their
-schemas, with shared size/time bounds, and records source hashes. Mixed releases
-or unknown rule semantics remain unqualified. Offline ZIP checks remain supported
-for archive-based installations. Run `python manage.py check_industry_rules` after
-loading the SDE; REST builds may be newer than the available ZIP archive.
-
-Migration `0119` adds the derived `StaticLocationName` table. Run
-`python manage.py check_industry_rules` after loading SDE to generate the local
-location snapshot as well as industrial evidence. The existing ten-minute task
-refreshes it once per SDE release under a shared lock. Five bounded REST table
-downloads supply NPC corporations, station operations and unique celestial names
-that django-sde does not preserve. Generation and publication are atomic.
-
-NPC stations, systems and other supported static locations resolve from this
-local snapshot, including named orbits such as Oris. Missing local static data
-never triggers an ESI fallback. `/universe/names` remains for other entity IDs;
-private player structures retain their scoped endpoint. The removed station
-operation and historical compatibility-date overrides are not required.
-
-## Native ESI client and role status (1.19.0)
-
-The client now uses django-esi's public OpenAPI operations and Token-object
-authentication directly. The existing `django-esi>=10.2,<11` requirement is
-unchanged. No new migration, dependency update or token reauthorization is
-required for this client change.
-
-Reauthorization can refresh corporation roles even when Corptools records an old
-game login. Other automatic industry activity limits remain in place. Passive
-status pages still require a fresh role snapshot and report stale roles as
-unverified without refreshing OAuth. Structure-name candidate discovery reads
-recorded scopes; actual authenticated requests retain native validity checks.
-
-Deploy the updated web and Celery code together through the normal restart
-procedure. Preserve shared tokens, response caches, cooldowns and task locks.
-An invalid grant may still be removed by django-esi during real use; a structure
-403 retains its authorization and uses the existing placeholder/cooldown path.
-
-## Pagination and complete snapshots (1.19.0)
-
-Multi-page reconciliation now requires coherent `Last-Modified`, valid page
-counts and probe data matching the returned list, including forced refreshes
-and disabled caches. Missing/invalid multi-page metadata or changed content
-retains the previous database snapshot until a later successful refresh. This
-is a functional tightening, separate from removing the redundant final-page
-probe. No dependency bump, migration, new scheduler or cache purge is required.
-
-Native django-esi still owns pagination and mixed ETags. Validation reuses its
-final response and checks only earlier pages. Cacheable force refreshes reuse
-the fresh native cache; uncached responses may need additional HTTP validation.
-There is no promise of a universal reduction in ESI requests.
-
-Personal asset refresh failures retain all prior rows and their freshness;
-complete empty results remove only characters actually fetched. Unchanged and
-unfetched characters remain intact. A failed refresh must not be treated as an
-empty successful response.
-
-## ESI limits and deferred refreshes (1.19.0)
-
-Rate-limit handling now uses native django-esi buckets for declared operations
-and preserves the existing local guards where equivalent native protection is
-unavailable. Missing/malformed reset metadata is handled conservatively and
-fractional waits are rounded up. Asset pages report deferred work while keeping
-cached data and entered quantities. Contract/structure synchronization preserves
-incomplete snapshots and identifies the task responsible for retrying.
-
-No new migration, dependency update or cache purge is required. Deploy web and
-workers together through the normal restart procedure. Old cooldown keys are
-read until expiry; do not clear native ESI caches or business locks.
-
-## Shared token eligibility (1.19.0)
-
-Indy Hub no longer deletes shared ESI tokens for duplicate scopes or insufficient
-corporation roles. django-esi retains responsibility for native token reuse,
-`ESI_ALWAYS_CREATE_TOKEN`, refresh and invalid-token cleanup. Existing tokens
-and other apps' authorizations must not be purged during this upgrade.
-
-No new migration or dependency update is required for this behavior change.
-Deploy the code to web and Celery workers together and restart those processes
-through your normal procedure. Leave shared cache/QueueOnce keys intact.
-
-Scope additions dispatch independently ready capabilities after commit.
-Publication is coalesced for 60 seconds, not guaranteed exactly once. Failed
-broker publication is logged without inline ESI work; retry through existing
-manual/periodic refreshes after recovery. A passive corporation summary may now
-show unverified access until a fresh, matching role snapshot is available.
-
-## Snapshot pages and administration (1.19.0)
-
-Blueprint and job lists now render local snapshots immediately and update results
-through background reads. Explicit manual refreshes retain cooldown/in-flight and
-corporation checks while bypassing the automatic Corptools inactivity cutoff.
-
-The superuser console adds account diagnostics, SQL-backed alternate-character
-search, CSV export and bounded maintenance actions. Deploy web and worker code
-together so workers register `rebuild_selected_admin_user_statuses` and accept
-forced skill-snapshot refreshes. Member and corporation permissions are unchanged.
-Material Exchange loads inventory/prices and configuration options after the
-initial render; saving configuration still queues stock refresh only after commit.
-No schema migration is introduced by these changes.
+For changes in this release, see the [changelog](../CHANGELOG.md#1190---2026-11-24).
 
 ## Standard upgrade
 
-Run this cycle once after completing any extra steps for your current version:
+For target version `1.19.0`, use the complete procedure
+[above](#upgrading-from-1183-to-1190). Run it once after completing any
+prerequisites for an older installed version below.
 
-```bash
-pip install --upgrade indy-hub
-python manage.py migrate
-python manage.py collectstatic --noinput
-# Restart gunicorn, Celery Beat, and Celery workers.
-```
-
-For Docker installations, run the equivalent commands in the Alliance Auth
-gunicorn container. Depending on your stack, the Django command may be named
-`auth` instead of `python manage.py`.
-
-Version 1.18.3 automatically restores missing background schedules during the
-normal upgrade and restart. No additional Indy Hub command is required.
-
-If your installation previously used manual file merges and an upgrade leaves
-old files behind, follow [PROCESS_RESOLUTION_INSTALL.md](PROCESS_RESOLUTION_INSTALL.md).
+If a previous manual file merge left obsolete files in the installation, follow
+[PROCESS_RESOLUTION_INSTALL.md](PROCESS_RESOLUTION_INSTALL.md).
 
 ## Choose your current version
 
-Complete the section matching the version currently installed, then run the
-standard upgrade once.
+For `1.18.3`, follow the procedure above. For an older version, complete its
+additional prerequisites below, then follow that same procedure once.
 
 | Current version   | Instructions                                              |
 | ----------------- | --------------------------------------------------------- |

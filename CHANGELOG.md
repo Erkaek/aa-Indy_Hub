@@ -11,6 +11,8 @@ Entries should stay short and grouped by meaningful outcomes. Each release shoul
 
 ### Changed
 
+- Upgrade documentation: provide one concise 1.18.3-to-1.19.0 procedure, link the upstream SDE 2 installation guide, and clarify that an existing shared prefork worker is sufficient.
+
 - Craft workspace: reorganize Stock controls and structure category assignments using native Bootstrap 5 components, and group Build items by category while retaining production quantities and final-product markers.
 
 ### Added
@@ -20,7 +22,10 @@ Entries should stay short and grouped by meaningful outcomes. Each release shoul
 
 ### Fixed
 
+- Frontend tooling: update the locked cross-spawn dependency to 7.1.2.
+
 - Craft responsiveness: share calculations within each render and decision analysis, refresh hidden views when opened, and prevent duplicate click handlers after workspace initialization. Keep Plan profit quantities current and ignore stale financial completion flags after newer edits.
+
 - Structure category assignments: recognize Apply as a user edit so category-only changes are saved and retained after reloading.
 
 ## [1.19.0] - 2026-11-24

@@ -231,36 +231,9 @@ for offline archive checks and failure handling.
 
 ## Updating
 
-Read [docs/UPGRADE_NOTES.md](docs/UPGRADE_NOTES.md) first if you are upgrading
-from an older release.
-
-### Bare metal
-
-```bash
-pip install --upgrade indy-hub
-python manage.py migrate
-python manage.py collectstatic --noinput
-# Restart gunicorn, Celery Beat, and Celery workers.
-```
-
-### Docker
-
-Set the desired published version in `conf/requirements.txt` (replace
-`<target-version>` before using this example):
-
-```text
-indy-hub==<target-version>
-```
-
-Then rebuild, migrate, collect static files, and restart the containers:
-
-```bash
-docker compose build
-docker compose up -d
-docker compose exec allianceauth_gunicorn auth migrate
-docker compose exec allianceauth_gunicorn auth collectstatic --noinput
-docker compose restart
-```
+Follow the [upgrade procedure](docs/UPGRADE_NOTES.md#upgrading-from-1183-to-1190)
+for bare-metal or Docker installations. It includes the commands required for
+`1.19.0`; older releases have additional prerequisites on the same page.
 
 ## Getting started
 

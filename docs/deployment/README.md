@@ -2,8 +2,12 @@
 
 ## Worker configuration
 
-Indy Hub's task time limits require a prefork worker. Keep the other applications'
-workers as configured and add an Indy Hub consumer with its own queue.
+Indy Hub's task time limits require a prefork worker. An existing shared prefork
+worker is sufficient; no additional worker or queue is required in that case.
+Threads workers can execute tasks but do not enforce these time limits.
+
+If the other applications' workers must remain on threads, the setup below adds
+a dedicated prefork consumer for Indy Hub with its own queue.
 
 In the host Celery configuration, merge this route with the existing routes:
 
