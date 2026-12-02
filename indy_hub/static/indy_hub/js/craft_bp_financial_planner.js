@@ -262,12 +262,12 @@ function ensureFinancialStockStateNode(row) {
     return note;
 }
 
-function applyFinancialRowStockState(row, item) {
+function applyFinancialRowStockState(row, item, stockAllocations) {
     if (!row || !item || row.getAttribute('data-final-output') === 'true' || typeof getCraftStockAllocationSummary !== 'function') {
         return;
     }
 
-    const stockSummary = getCraftStockAllocationSummary(item.typeId, item.quantity);
+    const stockSummary = getCraftStockAllocationSummary(item.typeId, item.quantity, stockAllocations);
     row.dataset.requiredQty = String(stockSummary.requiredQty);
     row.dataset.stockAllocatedQty = String(stockSummary.allocatedQty);
     row.dataset.buyRemainingQty = String(stockSummary.remainingQty);
@@ -293,7 +293,7 @@ function applyFinancialRowStockState(row, item) {
     row.classList.toggle('craft-financial-row-stock-covered', stockSummary.remainingQty === 0 && stockSummary.requiredQty > 0);
 }
 
-function buildFinancialRow(item, pricesMap) {
+function buildFinancialRow(item, pricesMap, stockAllocations) {
     const row = document.createElement('tr');
     row.setAttribute('data-type-id', String(item.typeId));
     row.setAttribute('data-market-group', String(item.marketGroup || ''));
@@ -356,12 +356,12 @@ function buildFinancialRow(item, pricesMap) {
     }
 
     attachPriceInputListener(realInput);
-    applyFinancialRowStockState(row, item);
+    applyFinancialRowStockState(row, item, stockAllocations);
 
     return { row, typeId: item.typeId, fuzzInput, realInput };
 }
 
-function updateFinancialRow(row, item) {
+function updateFinancialRow(row, item, stockAllocations) {
     row.setAttribute('data-type-id', String(item.typeId));
     row.setAttribute('data-market-group', String(item.marketGroup || ''));
     row.setAttribute('data-row-kind', row.getAttribute('data-final-output') === 'true' ? 'revenue' : 'buy');
@@ -389,7 +389,7 @@ function updateFinancialRow(row, item) {
         marketGroupNode.style.display = item.marketGroup ? '' : 'none';
     }
 
-    applyFinancialRowStockState(row, item);
+    applyFinancialRowStockState(row, item, stockAllocations);
 }
 
 function getFinancialRowSourceState(row) {
@@ -754,6 +754,7 @@ function updateFinancialTabFromState() {
     if (!tableBody || !window.SimulationAPI || typeof window.SimulationAPI.getFinancialItems !== 'function') {
         return Promise.resolve();
     }
+    const calculationRevision = window.craftBPFlags?.calculationRevision || 0;
 
     if (typeof updateFinalProductRowFromPayload === 'function') {
         updateFinalProductRowFromPayload(window.BLUEPRINT_DATA || {});
@@ -795,15 +796,18 @@ function updateFinancialTabFromState() {
     const firstFinalRow = getFinalOutputRows()[0] || null;
     const revenueSectionRow = document.getElementById('financialRevenueSectionRow');
     const materialInsertBefore = revenueSectionRow || firstFinalRow || null;
+    const stockAllocations = typeof getCraftNormalizedStockAllocationsForCurrentPlan === 'function'
+        ? getCraftNormalizedStockAllocationsForCurrentPlan()
+        : undefined;
 
     sortedItems.forEach((item) => {
         let row = existingRows.get(item.typeId);
         if (row) {
-            updateFinancialRow(row, item);
+            updateFinancialRow(row, item, stockAllocations);
             tableBody.insertBefore(row, materialInsertBefore);
             existingRows.delete(item.typeId);
         } else {
-            const buildResult = buildFinancialRow(item, pricesMap);
+            const buildResult = buildFinancialRow(item, pricesMap, stockAllocations);
             row = buildResult.row;
             tableBody.insertBefore(row, materialInsertBefore);
             newRows.push(buildResult);
@@ -885,7 +889,10 @@ function updateFinancialTabFromState() {
             if (typeof recalcFinancials === 'function') {
                 recalcFinancials();
             }
-            if (window.SimulationAPI && typeof window.SimulationAPI.markTabClean === 'function') {
+            // A price response started before a plan edit must not clear the
+            // dirty flag for quantities that have not been rendered yet.
+            if (calculationRevision === (window.craftBPFlags?.calculationRevision || 0)
+                && window.SimulationAPI && typeof window.SimulationAPI.markTabClean === 'function') {
                 window.SimulationAPI.markTabClean('financial');
             }
         });
@@ -895,7 +902,8 @@ function updateFinancialTabFromState() {
         recalcFinancials();
     }
 
-    if (window.SimulationAPI && typeof window.SimulationAPI.markTabClean === 'function') {
+    if (calculationRevision === (window.craftBPFlags?.calculationRevision || 0)
+        && window.SimulationAPI && typeof window.SimulationAPI.markTabClean === 'function') {
         window.SimulationAPI.markTabClean('financial');
     }
 

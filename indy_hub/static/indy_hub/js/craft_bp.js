@@ -13,6 +13,7 @@ const CRAFT_BP = {
     stockAllocationCommitScheduled: false,
     stockAllocationRefreshScheduled: false,
     stockAllocationRefreshPending: false,
+    planTreeDirty: false,
 };
 
 const __ = (typeof window !== 'undefined' && typeof window.gettext === 'function')
@@ -902,10 +903,22 @@ function initializeDelegatedFinancialPriceInputs() {
 
 function refreshTabsAfterStateChange(options = {}) {
     const tasks = [];
+    window.craftBPFlags = window.craftBPFlags || {};
+    window.craftBPFlags.calculationRevision = (window.craftBPFlags.calculationRevision || 0) + 1;
     updateSelectedStructureCalculationWarning();
+
+    if (getActiveCraftMainTabName() === 'run_optimized') {
+        // Decision edits need current analysis, not every hidden table. Existing
+        // tab handlers rebuild those views from SimulationAPI when opened.
+        window.SimulationAPI?.markTabsDirty?.(['materials', 'tree', 'financial', 'needed', 'cycles']);
+        CRAFT_BP.planTreeDirty = true;
+        return Promise.resolve(renderDecisionStrategyPanel({ ensurePrices: false, force: true }))
+            .finally(() => persistCraftPageSessionState());
+    }
 
     if (isPlanPaneHydrated()) {
         refreshPlanTreeAfterStructureAssignment();
+        CRAFT_BP.planTreeDirty = false;
     }
 
     if (typeof updateMaterialsTabFromState === 'function') {
@@ -2621,9 +2634,9 @@ function getCraftStockAllocations() {
     return normalized;
 }
 
-function getCraftNormalizedStockAllocationsForCurrentPlan() {
+function getCraftNormalizedStockAllocationsForCurrentPlan(stockPlan = getCraftStockPlanningRows()) {
     const requirements = new Map(
-        getCraftStockPlanningRows().rows.map((row) => [String(Number(row.typeId) || 0), Math.max(0, Math.ceil(Number(row.quantity) || 0))])
+        stockPlan.rows.map((row) => [String(Number(row.typeId) || 0), Math.max(0, Math.ceil(Number(row.quantity) || 0))])
     );
     const normalized = {};
 
@@ -2805,10 +2818,10 @@ function openCraftStockBreakdownModal(typeId, itemName, locationKeys = []) {
     }
 }
 
-function getCraftFilteredStockAllocationSummary(typeId, requiredQty, locationKeys = []) {
+function getCraftFilteredStockAllocationSummary(typeId, requiredQty, locationKeys = [], stockAllocations = getCraftNormalizedStockAllocationsForCurrentPlan()) {
     const normalizedRequiredQty = Math.max(0, Math.ceil(Number(requiredQty) || 0));
     const availableQty = getCraftAvailableStockQtyForLocations(typeId, locationKeys);
-    const requestedQty = Math.max(0, Math.floor(Number(getCraftNormalizedStockAllocationsForCurrentPlan()[String(Number(typeId) || 0)] || 0)));
+    const requestedQty = Math.max(0, Math.floor(Number(stockAllocations[String(Number(typeId) || 0)] || 0)));
     const allocatedQty = Math.min(normalizedRequiredQty, availableQty, requestedQty);
     return {
         requiredQty: normalizedRequiredQty,
@@ -2820,10 +2833,10 @@ function getCraftFilteredStockAllocationSummary(typeId, requiredQty, locationKey
     };
 }
 
-function getCraftStockAllocationSummary(typeId, requiredQty) {
+function getCraftStockAllocationSummary(typeId, requiredQty, stockAllocations = getCraftNormalizedStockAllocationsForCurrentPlan()) {
     const normalizedRequiredQty = Math.max(0, Math.ceil(Number(requiredQty) || 0));
     const availableQty = getCraftAvailableStockQty(typeId);
-    const requestedQty = Math.max(0, Math.floor(Number(getCraftNormalizedStockAllocationsForCurrentPlan()[String(Number(typeId) || 0)] || 0)));
+    const requestedQty = Math.max(0, Math.floor(Number(stockAllocations[String(Number(typeId) || 0)] || 0)));
     const allocatedQty = Math.min(normalizedRequiredQty, availableQty, requestedQty);
     return {
         requiredQty: normalizedRequiredQty,
@@ -2888,10 +2901,11 @@ function updateFinancialStockRowsFromState() {
         return false;
     }
 
+    const stockAllocations = getCraftNormalizedStockAllocationsForCurrentPlan();
     getCraftSourceRequirementRows().forEach((item) => {
         const row = rowsByTypeId.get(Number(item.typeId) || 0);
         if (row) {
-            applyFinancialRowStockState(row, item);
+            applyFinancialRowStockState(row, item, stockAllocations);
         }
     });
     return true;
@@ -2899,6 +2913,16 @@ function updateFinancialStockRowsFromState() {
 
 function refreshCraftStockAllocationSurfaces(options = {}) {
     const force = options.force !== false;
+    window.craftBPFlags = window.craftBPFlags || {};
+    window.craftBPFlags.calculationRevision = (window.craftBPFlags.calculationRevision || 0) + 1;
+    if (document.getElementById('stock-pane')?.classList.contains('active')) {
+        // Quantities always come from SimulationAPI. Refresh hidden tables when
+        // opened, instead of rebuilding every pane (and prices) on each click.
+        window.SimulationAPI?.markTabsDirty?.(['materials', 'tree', 'financial', 'needed', 'cycles']);
+        CRAFT_BP.planTreeDirty = true;
+        updateStockManagementTabFromState(force);
+        return;
+    }
     if (typeof refreshTabsAfterStateChange === 'function') {
         refreshTabsAfterStateChange({ forceNeeded: force }).catch(() => {});
     } else {
@@ -2929,7 +2953,6 @@ function scheduleCraftStockAllocationSurfaceRefresh() {
 
     const tasks = [
         () => refreshCraftStockAllocationSurfaces({ force: true }),
-        () => recalcFinancials(),
         () => persistCraftPageSessionState(),
     ];
 
@@ -2981,6 +3004,28 @@ function scheduleCraftStockAllocationCommit(typeId, quantity) {
 
         scheduleCraftStockAllocationSurfaceRefresh();
     }, 0);
+}
+
+function allocateCraftStockMaximum() {
+    const { rows } = getCraftStockPlanningRows();
+    const locations = getCraftSelectedStockLocationKeys();
+    const availableRows = rows.map((item) => ({
+        ...item,
+        available: getCraftAvailableStockQtyForLocations(item.typeId, locations),
+    })).filter((item) => item.available > 0);
+    const allocations = new Map(Object.entries(getCraftProdStockAllocationsForCurrentPlan())
+        .map(([typeId, quantity]) => [Number(typeId), quantity]));
+    availableRows.filter((item) => item.rowKind === 'prod').forEach((item) => {
+        allocations.set(item.typeId, Math.min(item.quantity, item.available));
+    });
+
+    // Let the demand engine account for stocked parents before allocating their
+    // children. Commit the whole batch through the same path as manual inputs.
+    const demand = window.SimulationAPI?.computeDemand?.({ stockAllocations: allocations });
+    availableRows.forEach((item) => {
+        const required = demand?.usableTree ? (demand.requirements.get(item.typeId) || 0) : item.quantity;
+        scheduleCraftStockAllocationCommit(item.typeId, Math.min(required, item.available));
+    });
 }
 
 function getCraftSourceRequirementRows() {
@@ -3093,6 +3138,7 @@ function collectCraftStockDecisionModeSets() {
 
 function getCraftStockPlanningRows() {
     const cyclesSummary = getCraftProductionCyclesSummary();
+    const requirements = window.SimulationAPI?.computeDemand?.().requirements;
     const { parentLockedTypeIds, explicitBuyTypeIds } = collectCraftStockDecisionModeSets();
 
     const buyRows = getCraftSourceRequirementRows().map((item) => ({
@@ -3140,7 +3186,9 @@ function getCraftStockPlanningRows() {
                 return null;
             }
 
-            const quantity = Math.max(0, Math.ceil(Number(entry?.total_needed || entry?.totalNeeded || 0))) || 0;
+            // Production cycle quantities already exclude allocated stock. The
+            // Stock tab needs the gross requirement so it only subtracts once.
+            const quantity = Math.max(0, Math.ceil(Number(requirements?.get(typeId) ?? entry?.total_needed ?? entry?.totalNeeded ?? 0))) || 0;
             if (!(quantity > 0)) {
                 return null;
             }
@@ -4237,6 +4285,12 @@ async function computeCraftDecisionAnalysis(options = {}) {
         });
     }
 
+    // All scenarios below run synchronously against the same recipe and stock
+    // snapshot. Reuse it instead of rebuilding it for every compared item.
+    const calculateDemand = typeof window.SimulationAPI.createDemandCalculator === 'function'
+        ? window.SimulationAPI.createDemandCalculator()
+        : (config) => window.SimulationAPI.computeDemand(config);
+
     const toleranceISK = Number.isFinite(Number(options.toleranceISK))
         ? Math.max(0, Number(options.toleranceISK))
         : getDecisionBuyToleranceValue();
@@ -4380,7 +4434,7 @@ async function computeCraftDecisionAnalysis(options = {}) {
     }
 
     function computeDemand(currentModes) {
-        const result = window.SimulationAPI.computeDemand({ decisions: currentModes });
+        const result = calculateDemand({ decisions: currentModes });
         return new Map([...result.prodCraftables, ...result.buyCraftables]);
     }
 
@@ -4401,7 +4455,7 @@ async function computeCraftDecisionAnalysis(options = {}) {
                 // Use the same complete job calculation as purchases and cycles,
                 // including shared descendants, stock and integer batch rounding.
                 // The displayed requirement already consumed this type's stock.
-                const calculate = (rootId, required, skipRootStock = false) => window.SimulationAPI.computeDemand({
+                const calculate = (rootId, required, skipRootStock = false) => calculateDemand({
                     decisions: modes,
                     roots: [{ typeId: rootId, quantity: required }],
                     skipStockForTypes: skipRootStock ? [rootId] : [],
@@ -4556,7 +4610,7 @@ async function computeCraftDecisionAnalysis(options = {}) {
     // and stock. Keep the current plan if their combined recommendation costs
     // more when the complete plan is calculated together.
     const planPurchaseCost = (modes) => {
-        const demand = window.SimulationAPI.computeDemand({ decisions: modes });
+        const demand = calculateDemand({ decisions: modes });
         return [...demand.leafNeeds, ...demand.buyCraftables].reduce(
             (total, [typeId, quantity]) => total + quantity * getCraftDecisionBuyUnitPriceOrInf(typeId), 0);
     };
@@ -4893,7 +4947,7 @@ async function optimizeProfitabilityConfig() {
         window.SimulationAPI.refreshFromDom();
     }
     await refreshTabsAfterStateChange({ forceNeeded: true });
-    if (typeof recalcFinancials === 'function') {
+    if (getActiveCraftMainTabName() !== 'run_optimized' && typeof recalcFinancials === 'function') {
         recalcFinancials();
     }
 
@@ -5124,35 +5178,40 @@ function initializeCollapseHandlers() {
     }
 
     const expandBtn = document.getElementById('expand-tree');
-    if (expandBtn) {
+    if (expandBtn && expandBtn.dataset.treeControlsBound !== 'true') {
+        expandBtn.dataset.treeControlsBound = 'true';
         expandBtn.addEventListener('click', function() {
             expandAllTreeNodes();
         });
     }
 
     const collapseBtn = document.getElementById('collapse-tree');
-    if (collapseBtn) {
+    if (collapseBtn && collapseBtn.dataset.treeControlsBound !== 'true') {
+        collapseBtn.dataset.treeControlsBound = 'true';
         collapseBtn.addEventListener('click', function() {
             collapseAllTreeNodes();
         });
     }
 
     const setProdBtn = document.getElementById('set-tree-prod');
-    if (setProdBtn) {
+    if (setProdBtn && setProdBtn.dataset.treeControlsBound !== 'true') {
+        setProdBtn.dataset.treeControlsBound = 'true';
         setProdBtn.addEventListener('click', function() {
             setTreeModeForAll('prod');
         });
     }
 
     const setBuyBtn = document.getElementById('set-tree-buy');
-    if (setBuyBtn) {
+    if (setBuyBtn && setBuyBtn.dataset.treeControlsBound !== 'true') {
+        setBuyBtn.dataset.treeControlsBound = 'true';
         setBuyBtn.addEventListener('click', function() {
             setTreeModeForAll('buy');
         });
     }
 
     const optimizeBtn = document.getElementById('optimize-profit');
-    if (optimizeBtn) {
+    if (optimizeBtn && optimizeBtn.dataset.treeControlsBound !== 'true') {
+        optimizeBtn.dataset.treeControlsBound = 'true';
         optimizeBtn.addEventListener('click', function() {
             optimizeProfitabilityConfig();
         });
@@ -6763,8 +6822,9 @@ function renderStructureCategoryAssignments(items) {
         categoryStructures.set(cat, structureMap || new Map());
     });
 
-    container.innerHTML = Array.from(categoriesMap.entries()).map(([cat, catItems]) => {
+    container.innerHTML = Array.from(categoriesMap.entries()).map(([cat, catItems], index) => {
         const label = escapeHtml(_CATEGORY_LABELS[cat] || cat);
+        const selectId = `structure-category-select-${index}`;
         const count = catItems.length;
         const structures = categoryStructures.get(cat) || new Map();
         const optionMarkup = Array.from(structures.values())
@@ -6782,18 +6842,26 @@ function renderStructureCategoryAssignments(items) {
             return '';
         }
 
-        return `<div class="d-flex align-items-center gap-2" data-category="${escapeHtml(cat)}">
-            <div style="min-width:11rem;">
-                <span class="fw-semibold small">${label}</span>
-                <span class="small text-muted ms-1">(${count})</span>
+        return `<div class="list-group-item px-3 py-2" data-category="${escapeHtml(cat)}">
+            <div class="row g-2 align-items-center">
+                <div class="col-12 col-md-5 col-lg-4">
+                    <label class="d-flex align-items-center gap-2 mb-0" for="${selectId}">
+                        <span class="fw-semibold small">${label}</span>
+                        <span class="badge text-bg-secondary rounded-pill flex-shrink-0">${count}</span>
+                    </label>
+                </div>
+                <div class="col-12 col-md-7 col-lg-8">
+                    <div class="input-group input-group-sm">
+                        <select id="${selectId}" class="form-select form-select-sm structure-assignment-select category-structure-select">
+                            <option value="">${escapeHtml(__('Select a structure\u2026'))}</option>
+                            ${optionMarkup}
+                        </select>
+                        <button type="button" class="btn btn-sm btn-primary category-apply-btn" aria-label="${escapeHtml(__('Apply'))}: ${label}">
+                            ${escapeHtml(__('Apply'))}
+                        </button>
+                    </div>
+                </div>
             </div>
-            <select class="form-select form-select-sm structure-assignment-select category-structure-select" style="max-width:340px;">
-                <option value="">${escapeHtml(__('Select a structure\u2026'))}</option>
-                ${optionMarkup}
-            </select>
-            <button type="button" class="btn btn-sm btn-primary category-apply-btn">
-                ${escapeHtml(__('Apply'))}
-            </button>
         </div>`;
     }).join('');
 
@@ -8602,10 +8670,21 @@ function populatePrices(allInputs, prices) {
 
 function updateMaterialsTabFromState() {
     const planPaneHydrated = hydratePlanPane();
+    const deferredPlanRefresh = CRAFT_BP.planTreeDirty;
+    if (deferredPlanRefresh && isPlanPaneHydrated()) {
+        refreshPlanTreeAfterStructureAssignment();
+        CRAFT_BP.planTreeDirty = false;
+    }
+    // Plan's profit cards read the financial rows. Bring those rows current
+    // when returning from Stock/Decisions, even if Buy has not been opened yet.
+    const financialRefresh = deferredPlanRefresh && getActiveCraftMainTabName() === 'plan'
+        && window.SimulationAPI?.isTabDirty?.('financial') && typeof updateFinancialTabFromState === 'function'
+        ? updateFinancialTabFromState()
+        : Promise.resolve();
 
     const container = document.getElementById('materialsGroupsContainer');
     if (!container || !window.SimulationAPI || typeof window.SimulationAPI.getFinancialItems !== 'function') {
-        return;
+        return financialRefresh;
     }
 
     const emptyState = document.getElementById('materialsEmptyState');
@@ -8655,7 +8734,7 @@ function updateMaterialsTabFromState() {
         if (planPaneHydrated && typeof recalcFinancials === 'function') {
             recalcFinancials();
         }
-        return;
+        return financialRefresh;
     }
 
     const sortedGroups = Array.from(groups.entries()).sort((a, b) => a[0].localeCompare(b[0], window.getIndyHubLocale(), { sensitivity: 'base' }));
@@ -8714,6 +8793,7 @@ function updateMaterialsTabFromState() {
     if (typeof recalcFinancials === 'function') {
         recalcFinancials();
     }
+    return financialRefresh;
 }
 
 function updateNeededTabFromState(force = false) {
@@ -8742,6 +8822,7 @@ function updateStockManagementTabFromState(force = false) {
 
 function initializeStockManagementInteractions() {
     const rowsBody = document.getElementById('stockManagementRows');
+    const maxButton = document.getElementById('stockMaxAllocationsBtn');
     const resetButton = document.getElementById('stockResetAllocationsBtn');
     const locationFilterSelect = document.getElementById('stockLocationFilterSelect');
     const locationFilterClearButton = document.getElementById('stockLocationFilterClearBtn');
@@ -8815,11 +8896,33 @@ function initializeStockManagementInteractions() {
             openCraftStockBreakdownModal(typeId, itemName, getCraftSelectedStockLocationKeys());
         };
 
+        const handleStockMaxClick = (event) => {
+            const button = event.target.closest('.craft-stock-max-btn[data-type-id]');
+            if (!button || button.disabled) {
+                return;
+            }
+            const input = button.closest('.craft-stock-allocation-control')?.querySelector('.craft-stock-allocation-input');
+            if (!input || input.disabled) {
+                return;
+            }
+
+            event.preventDefault();
+            const { typeId, maxQty } = readStockInputValue(input);
+            input.value = String(maxQty);
+            scheduleCraftStockAllocationCommit(typeId, maxQty);
+        };
+
         rowsBody.addEventListener('input', handleStockInput);
         rowsBody.addEventListener('change', handleStockChange);
         rowsBody.addEventListener('keydown', handleStockKeydown);
         rowsBody.addEventListener('click', handleBreakdownClick);
+        rowsBody.addEventListener('click', handleStockMaxClick);
         rowsBody.dataset.stockBound = 'true';
+    }
+
+    if (maxButton && maxButton.dataset.stockBound !== 'true') {
+        maxButton.addEventListener('click', allocateCraftStockMaximum);
+        maxButton.dataset.stockBound = 'true';
     }
 
     if (resetButton && resetButton.dataset.stockBound !== 'true') {
@@ -8879,6 +8982,11 @@ function renderCraftStockManagement() {
     const selectedLocationSet = new Set(selectedLocationKeys);
     const locationFilterSelect = document.getElementById('stockLocationFilterSelect');
     const locationFilterSummary = document.getElementById('stockLocationFilterSummary');
+    const locationFilterClearButton = document.getElementById('stockLocationFilterClearBtn');
+
+    if (locationFilterClearButton) {
+        locationFilterClearButton.disabled = selectedLocationKeys.length === 0;
+    }
 
     if (locationFilterSelect) {
         locationFilterSelect.innerHTML = relevantLocationEntries.map((entry) => {
@@ -8899,9 +9007,12 @@ function renderCraftStockManagement() {
         }
     }
 
+    // Share one clamped snapshot for this render; computing the entire plan for
+    // each line made a Stock click quadratic in the number of materials.
+    const stockAllocations = getCraftNormalizedStockAllocationsForCurrentPlan(stockPlan);
     const summarizedRows = rows.map((item) => ({
         item,
-        stockSummary: getCraftFilteredStockAllocationSummary(item.typeId, item.quantity, selectedLocationKeys),
+        stockSummary: getCraftFilteredStockAllocationSummary(item.typeId, item.quantity, selectedLocationKeys, stockAllocations),
     }));
     const summarizedBuyRows = summarizedRows.filter(({ item }) => item.rowKind !== 'prod');
     const visibleRows = summarizedRows.filter(({ stockSummary }) => stockSummary.availableQty > 0);
@@ -8938,9 +9049,10 @@ function renderCraftStockManagement() {
                     class="btn btn-link btn-sm p-0 text-start align-baseline text-decoration-none craft-stock-breakdown-trigger"
                     data-type-id="${item.typeId}"
                     data-item-name="${escapeHtml(item.typeName)}"
+                    title="${escapeHtml(__('View character / location details'))}"
+                    aria-label="${escapeHtml(__('View character / location details'))}: ${escapeHtml(item.typeName)}"
                 >
-                    <span class="d-block fw-semibold">${formatInteger(stockSummary.availableQty)} ${escapeHtml(__('total'))}</span>
-                    <span class="d-block small text-muted">${escapeHtml(__('View character / location details'))}</span>
+                    ${escapeHtml(__('Details'))}
                 </button>
             `
             : `<span class="small text-muted">${escapeHtml(getCraftCharacterStockSnapshot().scope_missing ? __('Assets scope missing') : __('No cached stock'))}</span>`;
@@ -8948,7 +9060,7 @@ function renderCraftStockManagement() {
         return `
             <tr>
                 <td>
-                    <div class="d-flex align-items-start gap-2">
+                    <div class="d-flex align-items-center gap-2">
                         <img src="https://images.evetech.net/types/${item.typeId}/icon?size=32" alt="${escapeHtml(item.typeName)}" loading="lazy" decoding="async" fetchpriority="low" class="rounded eve-type-icon eve-type-icon--28" onerror="this.style.display='none';">
                         <div>
                             <div class="fw-semibold">${escapeHtml(item.typeName)}${isProdRow ? ` <span class="badge rounded-pill text-bg-secondary ms-1">${escapeHtml(__('Prod candidate'))}</span>` : ''}</div>
@@ -8958,16 +9070,18 @@ function renderCraftStockManagement() {
                 </td>
                 <td class="text-end">${formatInteger(stockSummary.requiredQty)}</td>
                 <td class="text-end">${formatInteger(stockSummary.availableQty)}</td>
-                <td class="text-end">
-                    <input type="number" min="0" max="${maxAllocatable}" step="1" class="form-control form-control-sm text-end craft-stock-allocation-input" data-type-id="${item.typeId}" value="${stockSummary.allocatedQty}" ${maxAllocatable > 0 ? '' : 'disabled'}>
+                <td class="craft-stock-use-cell">
+                    <div class="input-group input-group-sm craft-stock-allocation-control">
+                        <input type="number" min="0" max="${maxAllocatable}" step="1" class="form-control text-end craft-stock-allocation-input" data-type-id="${item.typeId}" aria-label="${escapeHtml(__('Use'))}: ${escapeHtml(item.typeName)}" value="${stockSummary.allocatedQty}" ${maxAllocatable > 0 ? '' : 'disabled'}>
+                        <button type="button" class="btn btn-primary craft-stock-max-btn" data-type-id="${item.typeId}" aria-label="${escapeHtml(__('Max'))}: ${escapeHtml(item.typeName)}" title="${escapeHtml(__('Max'))}: ${formatInteger(maxAllocatable)}" ${maxAllocatable > 0 ? '' : 'disabled'}>${escapeHtml(__('Max'))}</button>
+                    </div>
                 </td>
-                <td class="text-end">${isProdRow ? `${formatInteger(stockSummary.remainingQty)}<div class="small text-muted">${escapeHtml(__('to produce'))}</div>` : formatInteger(stockSummary.remainingQty)}</td>
+                <td class="text-end">${isProdRow ? `${formatInteger(stockSummary.remainingQty)}<div class="small text-muted" title="${escapeHtml(__('Allocated stock reduces the quantity still to produce and its child-material demand.'))}">${escapeHtml(__('to produce'))}</div>` : formatInteger(stockSummary.remainingQty)}</td>
                 <td class="text-end">${formatPrice(stockValue)}</td>
                 <td>
-                    <div class="d-flex flex-wrap gap-1">${characterMarkup}</div>
-                    ${isProdRow
-                        ? `<div class="small text-muted mt-1">${escapeHtml(__('Allocated stock reduces the quantity still to produce and its child-material demand.'))}</div>`
-                        : (remainingValue > 0 ? `<div class="small text-muted mt-1">${escapeHtml(__('Still to buy'))}: ${escapeHtml(formatPrice(remainingValue))}</div>` : '')}
+                    <div class="craft-stock-breakdown">${characterMarkup}
+                    ${!isProdRow && remainingValue > 0 ? `<div class="small text-muted mt-1">${escapeHtml(__('Still to buy'))}: ${escapeHtml(formatPrice(remainingValue))}</div>` : ''}
+                    </div>
                 </td>
             </tr>
         `;
@@ -8976,7 +9090,7 @@ function renderCraftStockManagement() {
     const renderedRows = [];
     if (visibleBuyRows.length > 0) {
         renderedRows.push(`
-            <tr class="table-light">
+            <tr class="table-active craft-stock-section-row">
                 <td colspan="7" class="small fw-semibold text-uppercase">${escapeHtml(__('Buy-required items'))}</td>
             </tr>
         `);
@@ -8984,7 +9098,7 @@ function renderCraftStockManagement() {
     }
     if (visibleProdRows.length > 0) {
         renderedRows.push(`
-            <tr class="table-light">
+            <tr class="table-active craft-stock-section-row">
                 <td colspan="7" class="small fw-semibold text-uppercase">${escapeHtml(__('Prod items'))}</td>
             </tr>
         `);
@@ -9006,11 +9120,16 @@ function renderCraftStockManagement() {
         }
     };
 
-    setText('stockSummaryLineCount', formatInteger(visibleBuyRows.length));
+    setText('stockSummaryLineCount', formatInteger(visibleRows.length));
     setText('stockSummaryRequiredQty', formatInteger(totalRequiredQty));
     setText('stockSummaryAllocatedQty', formatInteger(totalAllocatedQty));
     setText('stockSummaryRemainingQty', formatInteger(totalRemainingQty));
     setText('stockSummaryValue', formatPrice(totalStockValue));
+
+    const maxButton = document.getElementById('stockMaxAllocationsBtn');
+    if (maxButton) {
+        maxButton.disabled = visibleRows.length === 0;
+    }
 
     const availableOnlyNotice = document.getElementById('stockAvailableOnlyNotice');
     if (availableOnlyNotice) {
@@ -9102,8 +9221,9 @@ function computeNeededPurchases() {
     ensurePrices(typeIds).finally(() => {
         let totalCost = 0;
         const eveLines = [];
+        const stockAllocations = getCraftNormalizedStockAllocationsForCurrentPlan();
         rows.forEach((item) => {
-            const stockSummary = getCraftStockAllocationSummary(item.typeId, item.qty);
+            const stockSummary = getCraftStockAllocationSummary(item.typeId, item.qty, stockAllocations);
             const unitInfo = (api && typeof api.getPrice === 'function') ? api.getPrice(item.typeId, 'buy') : { value: 0 };
             const unit = unitInfo && typeof unitInfo.value === 'number' ? unitInfo.value : 0;
             const remainingQty = Math.max(0, Math.ceil(Number(stockSummary.remainingQty || 0))) || 0;
@@ -9486,11 +9606,34 @@ function updateBuildTabFromState() {
         return;
     }
 
-    const rowsHtml = [
-        finalProductRows.map((entry) => renderBuildCycleRow(entry, { finalProduct: true })).join(''),
-        cycleEntries.map((entry) => renderBuildCycleRow(entry)).join('')
-    ].join('');
     const allEntries = [...finalProductRows, ...cycleEntries];
+    const categoryByType = new Map((window.SimulationAPI?.getStructureItems?.() || []).map(item => [
+        Number(item.typeId || item.type_id), item.group_name || item.serviceCategory || item.service_category || '',
+    ]));
+    const marketGroups = window.BLUEPRINT_DATA?.market_group_map || {};
+    const groups = new Map();
+    allEntries.forEach(entry => {
+        const typeId = Number(entry.type_id || entry.typeId);
+        const marketGroup = marketGroups[typeId] || {};
+        const category = categoryByType.get(typeId) || entry.market_group || entry.marketGroup
+            || marketGroup.group_name || marketGroup.groupName || __('Other');
+        if (!groups.has(category)) groups.set(category, []);
+        groups.get(category).push(entry);
+    });
+    const rowsHtml = Array.from(groups.entries())
+        .sort(([a], [b]) => String(a).localeCompare(String(b), window.getIndyHubLocale(), { sensitivity: 'base', numeric: true }))
+        .map(([category, entries]) => `
+            <tbody data-build-category="${escapeHtml(category)}">
+                <tr class="table-active craft-build-category-row">
+                    <th colspan="6" scope="rowgroup" class="bg-body text-body">${escapeHtml(_CATEGORY_LABELS[category] || category)}
+                        <span class="badge text-bg-secondary rounded-pill ms-2">${formatInteger(entries.length)}</span>
+                    </th>
+                </tr>
+                ${entries.map(entry => renderBuildCycleRow(entry, {
+                    finalProduct: finalOutputTypeIds.has(Number(entry.type_id || entry.typeId)),
+                })).join('')}
+            </tbody>
+        `).join('');
     const kpis = allEntries.reduce((acc, entry) => {
         acc.needed += Math.max(0, Math.ceil(Number(entry?.total_needed || entry?.totalNeeded || 0))) || 0;
         acc.cycles += Math.max(0, Math.ceil(Number(entry?.cycles || 0))) || 0;
@@ -9555,7 +9698,7 @@ function updateBuildTabFromState() {
                             <th class="text-center">${escapeHtml(__('Qty surplus'))}</th>
                         </tr>
                     </thead>
-                    <tbody>${rowsHtml}</tbody>
+                    ${rowsHtml}
                 </table>
             </div>
         </section>

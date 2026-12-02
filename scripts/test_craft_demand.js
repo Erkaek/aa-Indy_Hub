@@ -610,6 +610,40 @@ test('unknown reaction diagnostics remain visible without a selected structure a
     assert(!notice.innerHTML.includes('<future reaction>'));
 });
 
+test('decision scenarios share one stock read and keep independent consumption maps', () => {
+    const harness = createHarness(basicPayload({ stock: { 2: 50 } }));
+    let stockReads = 0;
+    harness.window.getCraftProdStockAllocationsForCurrentPlan = () => { stockReads++; return harness.stock; };
+    const calculate = harness.api.createDemandCalculator();
+    assert.equal(calculate().leafNeeds.get(3), 400);
+    assert.equal(calculate().leafNeeds.get(3), 400);
+    assert.equal(calculate({ decisions: new Map([[2, 'buy']]) }).buyCraftables.get(2), 90);
+    assert.equal(stockReads, 1);
+    assert.equal(calculate({ stockAllocations: new Map([[2, 90]]) }).leafNeeds.size, 0);
+    assert.equal(harness.stock[2], 50, 'Scenarios must not consume the saved stock');
+    harness.stock[2] = 70;
+    assert.equal(harness.api.createDemandCalculator()().leafNeeds.get(3), 200);
+    assert.equal(stockReads, 2, 'A new analysis reads current stock');
+});
+
+test('reinitializing Craft controls does not multiply click handlers', () => {
+    const harness = createHarness(basicPayload());
+    const ids = ['expand-tree', 'collapse-tree', 'set-tree-prod', 'set-tree-buy', 'optimize-profit'];
+    const buttons = new Map(ids.map(id => [id, { dataset: {}, listeners: [], addEventListener(event, callback) { this.listeners.push(callback); } }]));
+    harness.context.document.getElementById = id => buttons.get(id) || null;
+    const calls = [];
+    harness.context.expandAllTreeNodes = () => calls.push('expand');
+    harness.context.collapseAllTreeNodes = () => calls.push('collapse');
+    harness.context.setTreeModeForAll = mode => calls.push(mode);
+    harness.context.optimizeProfitabilityConfig = () => calls.push('recommend');
+    const start = coreSource.indexOf('function initializeCollapseHandlers(');
+    const end = coreSource.indexOf('\nfunction initializeDecisionStrategyTab(', start);
+    vm.runInContext(coreSource.slice(start, end), harness.context);
+    for (let i = 0; i < 5; i++) harness.context.initializeCollapseHandlers();
+    buttons.forEach(button => button.listeners.forEach(callback => callback()));
+    assert.deepEqual(calls, ['expand', 'collapse', 'prod', 'buy', 'recommend']);
+});
+
 async function main() {
     let passed = 0;
     for (const entry of cases) {

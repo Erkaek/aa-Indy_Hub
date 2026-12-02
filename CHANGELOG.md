@@ -9,6 +9,20 @@ Entries should stay short and grouped by meaningful outcomes. Each release shoul
 
 ## [Unreleased]
 
+### Changed
+
+- Craft workspace: reorganize Stock controls and structure category assignments using native Bootstrap 5 components, and group Build items by category while retaining production quantities and final-product markers.
+
+### Added
+
+- Stock allocation: add per-item Max and Max all controls that respect available stock, selected locations and production demand.
+- Craft verification: add browser performance checks for Stock and all nine workspace tabs, including bulk actions and deferred-view consistency. See the [verification guide](docs/deployment/CRAFT_VERIFICATION.md).
+
+### Fixed
+
+- Craft responsiveness: share calculations within each render and decision analysis, refresh hidden views when opened, and prevent duplicate click handlers after workspace initialization. Keep Plan profit quantities current and ignore stale financial completion flags after newer edits.
+- Structure category assignments: recognize Apply as a user edit so category-only changes are saved and retained after reloading.
+
 ## [1.19.0] - 2026-11-24
 
 ### Changed

@@ -898,13 +898,12 @@
         return Math.max(0, normalizedQuantity - coveredQuantity);
     }
 
-    function computeDemandFromPayloadTree(options = {}) {
+    function computeDemandFromPayloadTree(options = {}, graph = getRecipeGraph()) {
         const leafNeeds = new Map();
         const buyCraftables = new Map();
         const prodCraftables = new Map();
         const productionRuns = new Map();
         const requirements = new Map();
-        const graph = getRecipeGraph();
         const { recipes, rootNodes, demandRoots, includesRoot } = graph;
         const usableTree = demandRoots.some((node) => Number(readValue(node, 'type_id', 'typeId')) > 0);
         const finalQuantities = getFinalOutputQuantitiesByTypeId();
@@ -970,6 +969,17 @@
         });
         const outputPerCycle = new Map(Array.from(recipes, ([typeId, recipe]) => [typeId, recipe.producedPerCycle]));
         return { leafNeeds, buyCraftables, prodCraftables, productionRuns, requirements, outputPerCycle, usableTree };
+    }
+
+    // Local to one synchronous decision analysis, never cached across edits.
+    // Each scenario gets its own allocation map because stock is consumed.
+    function createDemandCalculator() {
+        const graph = getRecipeGraph();
+        const stockAllocations = getProdStockAllocationMap();
+        return (options = {}) => computeDemandFromPayloadTree(
+            options.stockAllocations === undefined ? { ...options, stockAllocations } : options,
+            graph
+        );
     }
 
     function getCalculatedTree() {
@@ -1285,6 +1295,7 @@
         },
         getFinancialItems,
         computeDemand: computeDemandFromPayloadTree,
+        createDemandCalculator,
         getProductionInputs,
         getCalculatedTree,
         computeJobMaterialQuantity: computeStructureAdjustedMaterialQuantity,

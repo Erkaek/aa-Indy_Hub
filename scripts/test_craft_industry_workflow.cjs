@@ -1,9 +1,11 @@
 /** Exercise real Django Craft Planner views on serve_craft_industry_fixture.py.
  * Only the disposable fixture manifest is accepted. CDN assets are served from
  * local copies, and every remaining external page request is blocked.
+ * INDY_HUB_DARK_THEME=1 uses bootstrap-darkly.min.css from the same asset folder.
  */
 'use strict';
 const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const { launchBrowser, verifySandbox } = require('./test_craft_industry_browser.cjs');
@@ -17,6 +19,9 @@ async function main() {
     assert.equal(origin.hostname, '127.0.0.1');
     const output = process.env.INDY_HUB_BROWSER_OUTPUT || '/tmp/indyhub-issue182/browser-workflow';
     const assets = process.env.INDY_HUB_BROWSER_ASSETS || '/tmp/indyhub-issue182/browser-assets';
+    const theme = process.env.INDY_HUB_DARK_THEME === '1' ? 'darkly' : 'flatly';
+    const darklyUrl = 'https://cdnjs.cloudflare.com/ajax/libs/bootswatch/5.3.8/darkly/bootstrap.min.css';
+    const darklyIntegrity = theme === 'darkly' ? `sha512-${crypto.createHash('sha512').update(fs.readFileSync(path.join(assets, 'bootstrap-darkly.min.css'))).digest('base64')}` : null;
     fs.mkdirSync(output, { recursive: true });
     const browser = await launchBrowser();
     const context = await browser.newContext({ viewport: { width: 1440, height: 1100 } });
@@ -29,11 +34,17 @@ async function main() {
         ['https://cdnjs.cloudflare.com/ajax/libs/jquery/3.7.1/jquery.min.js', process.env.INDY_HUB_BROWSER_JQUERY || manifest.jquery_path || path.join(assets, 'jquery.min.js')],
         ['https://cdnjs.cloudflare.com/ajax/libs/bootstrap/5.3.8/js/bootstrap.bundle.min.js', path.join(assets, 'bootstrap.bundle.min.js')],
         ['https://cdnjs.cloudflare.com/ajax/libs/bootswatch/5.3.8/flatly/bootstrap.min.css', path.join(assets, 'bootstrap.min.css')],
+        [darklyUrl, path.join(assets, 'bootstrap-darkly.min.css')],
         ['https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.6.0/css/all.min.css', path.join(assets, 'fontawesome.min.css')],
         ...['fa-solid-900.woff2', 'fa-regular-400.woff2', 'fa-brands-400.woff2'].map(name => [`https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.6.0/webfonts/${name}`, path.join(assets, name)]),
     ]);
     await context.route('**/*', route => {
         const url = route.request().url();
+        // A blocked @import makes a dynamically inserted theme link emit error,
+        // even when its own CSS and SRI are valid. Keep this font import offline.
+        if (url === 'https://fonts.googleapis.com/css2?family=Lato:ital,wght@0,400;0,700;1,400&display=swap') {
+            return route.fulfill({ contentType: 'text/css', body: '/* Offline fixture: use system fonts. */' });
+        }
         if (new URL(url).origin === origin.origin) {
             if (new URL(url).pathname.includes('/fuzzwork-price/')) return route.fulfill({ contentType: 'application/json', body: '{}' });
             return route.continue();
@@ -68,7 +79,42 @@ async function main() {
             const pane = document.querySelector('#craftMainTabsContent > .tab-pane.active.show');
             return workspace && pane && getComputedStyle(workspace).opacity === '1' && getComputedStyle(pane).opacity === '1';
         });
+        if (theme === 'darkly') {
+            // Replace the theme in place, retaining stylesheet order and SRI.
+            // This changes only the disposable browser, never the user's profile.
+            await page.evaluate(({ url, integrity }) => new Promise((resolve, reject) => {
+                if (document.documentElement.dataset.theme === 'darkly') return resolve();
+                const original = document.querySelector('link[href*="/bootswatch/"][href*="/flatly/"]');
+                if (!original) return reject(new Error('Expected the fixture Flatly stylesheet'));
+                const darkly = original.cloneNode();
+                darkly.crossOrigin = 'anonymous';
+                darkly.href = url;
+                darkly.integrity = integrity;
+                darkly.onload = () => {
+                    original.remove();
+                    document.documentElement.dataset.theme = 'darkly';
+                    resolve();
+                };
+                darkly.onerror = () => reject(new Error('The local Darkly stylesheet did not load'));
+                original.before(darkly);
+            }), { url: darklyUrl, integrity: darklyIntegrity });
+        }
     };
+    async function verifyStockOrganization() {
+        for (const id of ['stockSummaryRequiredQty', 'stockSummaryAllocatedQty', 'stockSummaryRemainingQty', 'stockSummaryValue']) {
+            assert.equal(await page.locator(`.craft-stock-overview #${id}`).count(), 1, `${id} belongs with the purchase summary`);
+        }
+        for (const id of ['stockLocationFilterSelect', 'stockLocationFilterClearBtn', 'stockSummaryUpdated']) {
+            assert.equal(await page.locator(`.craft-stock-scope #${id}`).count(), 1, `${id} belongs with the stock scope`);
+        }
+        for (const id of ['stockSummaryLineCount', 'stockMaxAllocationsBtn', 'stockResetAllocationsBtn']) {
+            assert.equal(await page.locator(`.craft-stock-allocation-toolbar #${id}`).count(), 1, `${id} belongs with the allocation table`);
+        }
+        assert.equal(Number((await page.locator('#stockSummaryLineCount').innerText()).replace(/\D/g, '')),
+            await page.locator('.craft-stock-allocation-input').count(), 'Lines shown includes both Buy and Produce rows');
+        assert.equal(await page.locator('.craft-stock-allocation-toolbar').evaluate(toolbar =>
+            Boolean(toolbar.compareDocumentPosition(document.querySelector('.craft-stock-table')) & Node.DOCUMENT_POSITION_FOLLOWING)), true);
+    }
     async function chooseStructure(typeId, structureId) {
         await page.locator('#structure-tab-btn').click();
         const select = page.locator(`.structure-assignment-select[data-type-id="${typeId}"]`);
@@ -81,10 +127,50 @@ async function main() {
         await page.locator('#saveSimulationBtn').click();
         await page.waitForFunction(() => !document.getElementById('saveSimulationBtn').disabled);
     }
+    async function verifyCategoryAssignments(project) {
+        // Start before any tracked field has been edited: Apply alone must make
+        // the project saveable, without relying on another input's dirty flag.
+        await page.goto(`${manifest.base_url}/indy_hub/craft/project/${project.ref}/`, { waitUntil: 'networkidle' });
+        await waitReady();
+        await page.locator('#structure-tab-btn').click(); await waitReady();
+        const fixture = await page.evaluate(() => {
+            const items = SimulationAPI.getStructureItems();
+            const targets = [34317, 29992].map(id => items.find(item => Number(item.typeId || item.type_id) === id));
+            const ids = item => item.options.map(option => Number(option.structure_id || option.structureId));
+            const common = ids(targets[0]).filter(id => ids(targets[1]).includes(id));
+            const before = Object.fromEntries(SimulationAPI.getState().structureAssignments);
+            const target = common.find(id => targets.some(item => before[item.typeId || item.type_id] !== id));
+            const other = items.find(item => ![34317, 29992].includes(Number(item.typeId || item.type_id)));
+            renderStructureCategoryAssignments([...targets.map(item => ({ ...item, group_name: 'Fixture category' })),
+                { ...other, group_name: 'Unrelated category' }]);
+            return { common, before, target };
+        });
+        assert(fixture.target, 'Need a shared structure that changes the saved assignment');
+        const row = page.locator('#structureCategoryRows [data-category="Fixture category"]');
+        const offered = await row.locator('option').evaluateAll(options => options.map(option => Number(option.value)).filter(Boolean));
+        assert.deepEqual(offered.sort((a,b) => a-b), fixture.common.sort((a,b) => a-b));
+        await row.locator('select').selectOption(String(fixture.target));
+        await row.locator('.category-apply-btn').click();
+        const assignments = await page.evaluate(() => Object.fromEntries(SimulationAPI.getState().structureAssignments));
+        assert.equal(assignments[34317], fixture.target);
+        assert.equal(assignments[29992], fixture.target);
+        for (const [id, value] of Object.entries(fixture.before)) {
+            if (!['34317', '29992'].includes(id)) assert.equal(assignments[id], value);
+        }
+        await page.locator('#plan-tab-btn').click(); await waitReady();
+        const saveIndex = workspaceSaves.length;
+        await save();
+        assert(workspaceSaves.length > saveIndex, 'Category Apply alone must trigger a real save');
+        await page.reload({ waitUntil: 'networkidle' }); await waitReady();
+        assert.equal(await page.evaluate(() => SimulationAPI.getStructureAssignment(34317)), fixture.target);
+        assert.equal(await page.evaluate(() => SimulationAPI.getStructureAssignment(29992)), fixture.target);
+        passed.push('category Apply offers only shared structures, changes only its products, and persists without another field edit');
+    }
     try {
         await verifySandbox(page, output);
         if (!process.env.INDY_HUB_CRAFT_FUEL_ONLY) {
         const confessor = manifest.projects.find(project => project.blueprint_id === 34318);
+        await verifyCategoryAssignments(confessor);
         const response = await page.goto(`${manifest.base_url}/indy_hub/craft/project/${confessor.ref}/?refresh_sde=yes`, { waitUntil: 'networkidle' });
         assert.equal(response.status(), 200);
         await waitReady();
@@ -101,11 +187,22 @@ async function main() {
         const rootDecision = page.locator('#decisionStrategyRows input.mat-switch[data-type-id="34317"]');
         await rootDecision.setChecked(false);
         await page.waitForFunction(() => SimulationAPI.getSwitchState(34317) === 'buy');
+        await page.locator('#stock-tab-btn').click(); await waitReady();
+        const buyStock = page.locator('.craft-stock-allocation-input[data-type-id="34317"]');
+        await buyStock.waitFor();
+        assert.equal(await buyStock.getAttribute('max'), '100');
+        await page.locator('.craft-stock-max-btn[data-type-id="34317"]').click();
+        await page.waitForFunction(() => getCraftStockAllocations()['34317'] === 100);
+        assert.equal(await page.evaluate(() => getCraftAvailableStockQty(34317)), 150);
+        passed.push('Buy Max uses only the required100 from available150');
+        await page.locator('#stockResetAllocationsBtn').click();
+        await page.waitForFunction(() => Object.keys(getCraftStockAllocations()).length === 0);
         const ordinarySaveIndex = workspaceSaves.length;
         await save();
         assert(workspaceSaves.length > ordinarySaveIndex);
         assert.equal(workspaceSaves[workspaceSaves.length - 1].refresh_sde, false);
         passed.push('refresh_sde=yes is sent once on save; subsequent decision save uses refresh_sde=false');
+        await page.locator('#run-optimized-tab-btn').click(); await waitReady();
         await rootDecision.setChecked(true);
         await page.locator('#set-tree-prod').click();
         await chooseStructure(34317, 2);
@@ -147,15 +244,129 @@ async function main() {
         await page.locator('#expand-tree').click();
         await page.locator('#tab-tree').scrollIntoViewIfNeeded();
         await page.screenshot({ path: path.join(output, 'confessor-198-792.png'), fullPage: true });
+        await page.locator('#build-tab-btn').click(); await waitReady();
+        const buildGroups = page.locator('#build-pane tbody[data-build-category]');
+        assert(await buildGroups.count() >= 2, 'Build should expose separate product categories');
+        const buildIds = await page.locator('#build-pane tr[data-type-id]').evaluateAll(rows => rows.map(row => Number(row.dataset.typeId)).sort((a,b) => a-b));
+        const cycleIds = await page.evaluate(() => SimulationAPI.getProductionCycles().map(item => item.typeId).sort((a,b) => a-b));
+        assert.deepEqual(buildIds, cycleIds, 'Grouping must retain each produced item exactly once');
+        assert.equal(await buildGroups.evaluateAll(groups => groups.every(group => group.querySelector('th[scope="rowgroup"]') && group.querySelector('tr[data-type-id]'))), true);
+        await page.locator('#build-pane').screenshot({ path: path.join(output, 'build-categories.png') });
+        passed.push('Build groups produced items under category headings without removing or duplicating items');
         await page.locator('#stock-tab-btn').click();
         await waitReady();
         const engineStock = page.locator('.craft-stock-allocation-input[data-type-id="29992"]');
         await engineStock.waitFor();
-        await engineStock.fill('50'); await engineStock.press('Enter');
+        await verifyStockOrganization();
+        const filteredLocation = await page.evaluate(() => getCraftStockLocationEntries().find(entry => entry.items_by_type?.['29992'] === 20)?.location_key);
+        assert(filteredLocation, 'Fixture needs a second location with20 engines');
+        await page.locator('#stockLocationFilterSelect').selectOption(filteredLocation);
+        await page.waitForFunction(() => document.querySelector('.craft-stock-allocation-input[data-type-id="29992"]')?.max === '20');
+        await page.locator('.craft-stock-breakdown-trigger[data-type-id="29992"]').click();
+        const stockDetails = page.locator('#stockCharacterLocationBreakdownModal');
+        await stockDetails.waitFor({ state: 'visible' });
+        assert.equal(await page.locator('#stockCharacterLocationBreakdownTotal').innerText(), '20');
+        assert.equal(await page.locator('#stockCharacterLocationBreakdownRows tr').count(), 1);
+        await stockDetails.locator('.btn-close').click();
+        await stockDetails.waitFor({ state: 'hidden' });
+        const engineMax = page.locator('.craft-stock-max-btn[data-type-id="29992"]');
+        await engineMax.focus();
+        await engineMax.press('Enter');
+        await page.waitForFunction(() => getCraftStockAllocations()['29992'] === 20);
+        assert.equal((await read()).cycles[29992], 178);
+        passed.push('stock details and keyboard Max respect selected-location stock20 and recompute production178');
+        await page.locator('#stockLocationFilterClearBtn').click();
+        await page.waitForFunction(() => document.querySelector('.craft-stock-allocation-input[data-type-id="29992"]')?.max === '50');
+        await engineMax.click();
         await page.waitForFunction(() => SimulationAPI.getProductionCycles().find(item => item.typeId === 29992)?.cycles === 148);
+        assert.equal(await engineStock.evaluate(input => input.closest('tr').cells[1].textContent.trim()), '198');
+        assert.equal(await engineStock.evaluate(input => input.closest('tr').cells[4].textContent.replace(/\D/g, '')), '148');
+        const alignment = await page.evaluate(() => {
+            const header = document.querySelector('.craft-stock-table thead th:nth-child(4)').getBoundingClientRect();
+            return Array.from(document.querySelectorAll('.craft-stock-allocation-control'), group => {
+                const box = group.getBoundingClientRect();
+                const input = group.querySelector('input').getBoundingClientRect();
+                const button = group.querySelector('button').getBoundingClientRect();
+                return { centered: Math.abs((box.left + box.right - header.left - header.right) / 2) < 2,
+                    aligned: Math.abs(input.top - button.top) < 1 && Math.abs(input.bottom - button.bottom) < 1 };
+            });
+        });
+        assert(alignment.length > 0 && alignment.every(row => row.centered && row.aligned), JSON.stringify(alignment));
+        await page.locator('#stock-pane').screenshot({ path: path.join(output, 'stock-desktop.png') });
+        if (await page.locator('#sidebar').evaluate(sidebar => sidebar.classList.contains('show'))) {
+            await page.locator('.navbar-brand[data-bs-target="#sidebar"]').click();
+            await page.waitForFunction(() => !document.getElementById('sidebar').classList.contains('show'));
+        }
+        await page.setViewportSize({ width: 390, height: 844 });
+        await page.locator('#stock-pane').scrollIntoViewIfNeeded();
+        await page.screenshot({ path: path.join(output, 'stock-mobile.png') });
+        const toolbar = page.locator('.craft-stock-allocation-toolbar');
+        await toolbar.scrollIntoViewIfNeeded();
+        const actionBoxes = await Promise.all(['stockMaxAllocationsBtn', 'stockResetAllocationsBtn'].map(id => page.locator(`#${id}`).boundingBox()));
+        assert(actionBoxes.every(box => box && box.x >= 0 && box.x + box.width <= 390), 'Global allocation actions remain inside the mobile viewport');
+        assert(Math.abs(actionBoxes[0].y - actionBoxes[1].y) < 2, 'Max all and Reset stay together on mobile');
+        await toolbar.screenshot({ path: path.join(output, 'stock-mobile-toolbar.png') });
+        assert.equal(await page.locator('#stock-pane').evaluate(pane => pane.scrollWidth > pane.clientWidth), false);
+        assert.equal(await page.locator('.craft-stock-section-row').first().locator('td').evaluate(cell => getComputedStyle(cell, '::before').display), 'none');
+        await engineStock.fill('0'); await engineStock.press('Enter');
+        await page.waitForFunction(() => !getCraftStockAllocations()['29992']);
+        await engineMax.click();
+        await page.waitForFunction(() => getCraftStockAllocations()['29992'] === 50);
+        await engineStock.scrollIntoViewIfNeeded();
+        await page.screenshot({ path: path.join(output, 'stock-mobile-controls.png') });
+        await page.setViewportSize({ width: 1440, height: 1100 });
+        passed.push('Stock summary, scope and table actions are grouped; desktop columns align and mobile controls remain usable');
+        await page.locator('#stockMaxAllocationsBtn').click();
+        await page.waitForFunction(() => getCraftStockAllocations()['34317'] === 100 && SimulationAPI.getProductionCycles().length === 0);
+        assert.equal(await page.evaluate(() => getCraftStockAllocations()['29992'] || 0), 0);
+        assert.equal(await page.locator('#stockMaxAllocationsBtn').isDisabled(), true);
+        await page.locator('#stockResetAllocationsBtn').click();
+        await page.waitForFunction(() => Object.keys(getCraftStockAllocations()).length === 0);
+        await page.locator('#stockLocationFilterSelect').selectOption(filteredLocation);
+        await page.locator('#stockMaxAllocationsBtn').click();
+        await page.waitForFunction(() => getCraftStockAllocations()['29992'] === 20);
+        assert.equal(await page.evaluate(() => getCraftStockAllocations()['34317'] || 0), 0);
+        await page.locator('#stockResetAllocationsBtn').click();
+        await page.waitForFunction(() => Object.keys(getCraftStockAllocations()).length === 0);
+        assert.deepEqual(await page.locator('#stockLocationFilterSelect').evaluate(select => Array.from(select.selectedOptions, option => option.value)), [filteredLocation]);
+        await page.locator('#stockMaxAllocationsBtn').click();
+        await page.waitForFunction(() => getCraftStockAllocations()['29992'] === 20);
+        await page.locator('#stockLocationFilterClearBtn').click();
+        await page.waitForFunction(() => document.querySelector('.craft-stock-allocation-input[data-type-id="29992"]')?.max === '50');
+        await engineMax.click();
+        await page.waitForFunction(() => getCraftStockAllocations()['29992'] === 50);
+        passed.push('Max all respects parent stock and location filters; Reset clears allocations and restores the plan');
         result = await read();
         assert.equal(result.items[30018], Math.ceil(148 * 4 * (1 - engineBonus / 100)));
         passed.push('real cached stock allocation50 recomputes intermediate148runs and its recipe');
+        // A price request for the old stock state can finish while Stock is
+        // visible. It must not mark the hidden, now stale Buy table as clean.
+        await page.waitForFunction(() => !CRAFT_BP.stockAllocationRefreshScheduled);
+        await page.evaluate(() => {
+            const original = window.fetchAllPrices;
+            window.fetchAllPrices = () => new Promise(resolve => { window.releaseOldFinancialPrices = resolve; });
+            SimulationAPI.markTabsDirty(['financial']);
+            try { window.oldFinancialRefresh = updateFinancialTabFromState(); }
+            finally { window.fetchAllPrices = original; }
+        });
+        await page.locator('#stockResetAllocationsBtn').click();
+        await page.waitForFunction(() => Object.keys(getCraftStockAllocations()).length === 0);
+        await page.evaluate(async () => { window.releaseOldFinancialPrices({}); await window.oldFinancialRefresh; });
+        assert.equal(await page.evaluate(() => SimulationAPI.isTabDirty('financial')), true);
+        await page.locator('#buy-tab-btn').click(); await waitReady();
+        await page.waitForFunction(() => !SimulationAPI.isTabDirty('financial'));
+        const buyRaw = page.locator('#financialItemsBody tr[data-type-id="30018"] [data-qty]');
+        assert.equal(Number(await buyRaw.getAttribute('data-qty')), 792);
+        await page.locator('#stock-tab-btn').click(); await waitReady();
+        await page.locator('.craft-stock-max-btn[data-type-id="29992"]').click();
+        await page.waitForFunction(() => getCraftStockAllocations()['29992'] === 50 && !CRAFT_BP.stockAllocationRefreshScheduled);
+        await page.locator('#plan-tab-btn').click(); await waitReady();
+        assert.equal(Number(await page.locator('#tab-tree summary[data-type-id="30018"]').first().getAttribute('data-qty')), 592);
+        assert.equal(Number(await buyRaw.getAttribute('data-qty')), 592, 'Plan profit cards must use current financial quantities before Buy is opened');
+        await page.locator('#buy-tab-btn').click(); await waitReady();
+        await page.waitForFunction(() => !SimulationAPI.isTabDirty('financial'));
+        assert.equal(Number(await buyRaw.getAttribute('data-qty')), 592);
+        passed.push('deferred Plan and Buy views show updated demand; an older price response cannot clear Stock changes');
         await save();
         await page.reload({ waitUntil: 'networkidle' });
         await waitReady();
@@ -167,13 +378,16 @@ async function main() {
         passed.push('server save + reload preserves decisions, structure assignments and stock');
         await page.locator('#stock-tab-btn').click();
         const finalStock = page.locator('.craft-stock-allocation-input[data-type-id="34317"]');
-        await finalStock.waitFor(); await finalStock.fill('100'); await finalStock.press('Enter');
+        await finalStock.waitFor();
+        await page.locator('.craft-stock-max-btn[data-type-id="34317"]').click();
         await page.waitForFunction(() => SimulationAPI.getProductionCycles().length === 0);
         result = await read(); assert.deepEqual(result.items, {}); assert.deepEqual(result.cycles, {});
+        assert.equal(await page.evaluate(() => getCraftStockAllocations()['29992']), 50, 'A hidden child allocation is retained');
         passed.push('full final-product stock produces zero cycles and zero purchases on real payload');
         await save();
         await page.reload({ waitUntil: 'networkidle' }); await waitReady();
         result = await read(); assert.deepEqual(result.items, {}); assert.deepEqual(result.cycles, {});
+        assert.equal(await page.evaluate(() => getCraftStockAllocations()['29992']), 50);
         passed.push('saved zero-demand workspace reloads without phantom direct-material purchases');
         await page.locator('#buy-tab-btn').click(); await waitReady();
         await page.locator('#financialItemsBody').waitFor({ state: 'visible' });
@@ -319,12 +533,38 @@ async function main() {
         await page.locator('#craftSelectedStructureCalculationWarning').waitFor({ state: 'visible' });
         await page.screenshot({ path: path.join(output, 'future-reaction-stock-buy.png'), fullPage: true });
         passed.push('unknown reaction does not block independent stock allocation and Buy decision save/reload; seven remaining products are purchased without a facility fallback');
-        assert.deepEqual(errors, []);
-        assert.deepEqual(failedResponses, []);
         const ruleVersions = await page.evaluate(() => ({ rules: window.BLUEPRINT_DATA.industry_rules_version, calculation: window.BLUEPRINT_DATA.industry_calculation_version }));
         const expectedRules = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'indy_hub', 'data', 'industry', 'ccp_rules.json'), 'utf8')).rules_version;
         assert.equal(ruleVersions.rules, expectedRules, 'The fixture must run the current packaged rules');
-        const report = { outcome: 'PASS', checkedAt: new Date().toISOString(), browserVersion: browser.version(), sandboxEnabled: true, manifest: manifestPath, ruleVersions, passed, count: passed.length, pageErrors: errors, failedResponses, workspaceSaveRefreshFlags: workspaceSaves.map(body => body.refresh_sde), externalBlocked: Array.from(new Set(externalBlocked)), limitations: ['Synthetic authenticated user, disposable SQLite/Redis, pinned offline SDE records; future reaction IDs are synthetic and are not CCP references.', 'Fuzzwork responses mocked to empty; no live prices, ESI, OAuth or worker execution.', 'Bootstrap/Bootswatch/FontAwesome served locally with original SRI; remote EVE images and Google font blocked.'] };
+        // Exercise the bulk controls on several buy rows, including quantities
+        // larger than both the stock and a typical input's visible width.
+        await page.locator('#stock-tab-btn').click(); await waitReady();
+        await page.evaluate(() => {
+            const snapshot = BLUEPRINT_DATA.character_stock_snapshot;
+            const materials = [[34, 'Tritanium', 100000000], [35, 'Pyerite', 193],
+                [36, 'Mexallon', 266], [37, 'Isogen', 37], [38, 'Nocxium', 2], [39, 'Zydrine', 2]]
+                .map(([type_id, type_name, quantity]) => ({ type_id, type_name, quantity }));
+            window.BLUEPRINT_DATA = { product_type_id: 0, materials_tree: materials,
+                direct_materials: materials, character_stock_snapshot: snapshot };
+            window.craftBPFlags.stockAllocations = {};
+            SimulationAPI.replacePayload(BLUEPRINT_DATA, { preservePrices: false, preserveStructures: false, preserveSwitches: false });
+            renderCraftStockManagement();
+        });
+        assert.equal(await page.locator('.craft-stock-allocation-input').count(), 6);
+        await page.locator('#stockMaxAllocationsBtn').click();
+        const maximums = { 34: 55500556, 35: 193, 36: 266, 37: 37, 38: 2, 39: 2 };
+        await page.waitForFunction(expected => Object.entries(expected).every(([id, quantity]) => getCraftStockAllocations()[id] === quantity), maximums);
+        for (const [typeId, quantity] of Object.entries(maximums)) {
+            assert.equal(await page.locator(`.craft-stock-allocation-input[data-type-id="${typeId}"]`).inputValue(), String(quantity));
+        }
+        await page.locator('#stock-pane').screenshot({ path: path.join(output, 'stock-six-materials.png') });
+        await page.locator('#stockResetAllocationsBtn').click();
+        await page.waitForFunction(() => Object.keys(getCraftStockAllocations()).length === 0);
+        assert.deepEqual(await page.locator('.craft-stock-allocation-input').evaluateAll(inputs => inputs.map(input => input.value)), Array(6).fill('0'));
+        passed.push('six synthetic Buy rows: Max all clamps to stock55500556 or lower demand; Reset clears every field');
+        assert.deepEqual(errors, []);
+        assert.deepEqual(failedResponses, []);
+        const report = { outcome: 'PASS', checkedAt: new Date().toISOString(), browserVersion: browser.version(), sandboxEnabled: true, theme, manifest: manifestPath, ruleVersions, passed, count: passed.length, pageErrors: errors, failedResponses, workspaceSaveRefreshFlags: workspaceSaves.map(body => body.refresh_sde), externalBlocked: Array.from(new Set(externalBlocked)), limitations: ['Synthetic authenticated user, disposable SQLite/Redis, pinned offline SDE records; future reaction IDs are synthetic and are not CCP references.', 'Fuzzwork responses mocked to empty; no live prices, ESI, OAuth or worker execution.', 'Bootstrap/Bootswatch/FontAwesome served locally with SRI; Lato import uses empty fixture CSS, with no remote font or EVE image downloaded.'] };
         fs.writeFileSync(path.join(output, 'report.json'), JSON.stringify(report, null, 2) + '\n');
         console.log(JSON.stringify({ outcome: 'PASS', scenarios: passed.length, report: path.join(output, 'report.json') }));
     } catch (error) {

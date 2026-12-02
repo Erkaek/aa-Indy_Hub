@@ -370,6 +370,10 @@ msgstr "Sélectionné"
 msgid "Max"
 msgstr "Max."
 
+#: templates/indy_hub/industry/Craft_BP_v2.html
+msgid "Max all"
+msgstr "Tout au max"
+
 #: templates/indy_hub/industry/Craft_BP_v2.html:1324
 #: templates/indy_hub/material_exchange/buy.html:193
 #: templates/indy_hub/material_exchange/buy_order_detail.html:223
@@ -2327,3 +2331,39 @@ msgstr "Oui"
 #: static/indy_hub/js/craft_bp.js
 msgid "No"
 msgstr "Non"
+
+#: templates/indy_hub/industry/Craft_BP_v2.html
+msgid "Purchase requirements"
+msgstr "Besoins d’achat"
+
+#: templates/indy_hub/industry/Craft_BP_v2.html
+msgid "Remove the location filter and show stock from all locations."
+msgstr "Retirer le filtre et afficher le stock de tous les lieux."
+
+#: templates/indy_hub/industry/Craft_BP_v2.html
+msgid "All locations"
+msgstr "Tous les lieux"
+
+#: templates/indy_hub/industry/Craft_BP_v2.html
+msgid "Stock allocations"
+msgstr "Allocation du stock"
+
+#: templates/indy_hub/industry/Craft_BP_v2.html
+msgid "Lines shown"
+msgstr "Lignes affichées"
+
+#: templates/indy_hub/industry/Craft_BP_v2.html
+msgid "Use the maximum available stock from the selected locations."
+msgstr "Utiliser le maximum de stock disponible dans les lieux sélectionnés."
+
+#: templates/indy_hub/industry/Craft_BP_v2.html
+msgid "Clear every stock allocation for this project."
+msgstr "Remettre à zéro toutes les quantités de stock utilisées dans ce projet."
+
+#: templates/indy_hub/industry/Craft_BP_v2.html
+msgid "Reset all"
+msgstr "Tout remettre à zéro"
+
+#: templates/indy_hub/industry/Craft_BP_v2.html
+msgid "Max all uses the selected locations. Reset all clears every allocation."
+msgstr "« Tout au max » utilise le stock des lieux sélectionnés. « Tout remettre à zéro » efface toutes les allocations."

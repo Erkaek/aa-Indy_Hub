@@ -1,6 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
+const assert = require('node:assert/strict');
 
 const filePath = path.join(__dirname, '..', 'indy_hub', 'static', 'indy_hub', 'js', 'craft_bp_financial_planner.js');
 const source = fs.readFileSync(filePath, 'utf8');
@@ -148,7 +149,7 @@ if (typeof context.updateFinancialTabFromState !== 'function') {
     throw new Error('updateFinancialTabFromState was not exposed');
 }
 
-Promise.resolve(context.updateFinancialTabFromState()).then(() => {
+Promise.resolve(context.updateFinancialTabFromState()).then(async () => {
     const fetched = JSON.stringify(context._fetchedTypeIds || []);
     const expectedFetched = JSON.stringify([34, 12005]);
     if (fetched !== expectedFetched) {
@@ -166,6 +167,20 @@ Promise.resolve(context.updateFinancialTabFromState()).then(() => {
     if (context._prices['12005:fuzzwork'] !== 141500000) {
         throw new Error('Expected SimulationAPI output-row fuzzwork price to be updated');
     }
+    let cleanCount = 0;
+    context.window.SimulationAPI.markTabClean = () => { cleanCount++; };
+    context.window.craftBPFlags = { calculationRevision: 1 };
+    const fetchPrices = context.fetchAllPrices;
+    let releasePrices;
+    context.fetchAllPrices = () => new Promise(resolve => { releasePrices = resolve; });
+    const pending = context.updateFinancialTabFromState();
+    context.window.craftBPFlags.calculationRevision++;
+    releasePrices({});
+    await pending;
+    assert.equal(cleanCount, 0, 'An old price response cannot mark newer Stock edits as rendered');
+    context.fetchAllPrices = fetchPrices;
+    await context.updateFinancialTabFromState();
+    assert.equal(cleanCount, 1, 'Rendering the current Stock revision clears the financial dirty flag');
     console.log('craft financial price refresh regression passed');
 }).catch((error) => {
     console.error(error);
