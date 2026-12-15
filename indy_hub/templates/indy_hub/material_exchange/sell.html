@@ -668,22 +668,6 @@ window.initMaterialExchangeSellPage = function initMaterialExchangeSellPage(root
     });
 
     function applyPasteQuantities(quantitiesByType) {
-        qtyInputs.forEach(input => {
-            input.value = 0;
-            input.classList.remove('is-invalid');
-            const errorDiv = query('#error-' + input.dataset.typeId);
-            if (errorDiv) {
-                errorDiv.style.display = 'none';
-            }
-        });
-
-        Object.entries(quantitiesByType).forEach(([typeId, quantity]) => {
-            const input = query('#qty-' + typeId);
-            if (input) {
-                input.value = quantity;
-            }
-        });
-
         if (sellPasteQuantitiesJson) {
             sellPasteQuantitiesJson.value = JSON.stringify(quantitiesByType);
         }
@@ -1149,8 +1133,15 @@ window.initMaterialExchangeSellPage = function initMaterialExchangeSellPage(root
         sellModePanels.forEach(panel => {
             panel.classList.toggle('d-none', panel.dataset.sellModePanel !== selectedMode);
         });
+        // Paste submits the complete JSON list, including items outside this page.
+        // Hidden manual limits must not block contract-first imports.
+        qtyInputs.forEach(input => {
+            input.disabled = selectedMode === 'paste' || input.dataset.max === '0';
+        });
         if (selectedMode === 'paste') {
             updatePasteImport();
+        } else if (hasInvoice) {
+            updateInvoice();
         }
     }
 
@@ -1188,7 +1179,7 @@ window.initMaterialExchangeSellPage = function initMaterialExchangeSellPage(root
         const selectedItems = [];
         let totalCents = 0;
 
-        if (selectedMode === 'paste' && sellPasteAcceptedSummaryItems.length > 0) {
+        if (selectedMode === 'paste') {
             sellPasteAcceptedSummaryItems.forEach(item => {
                 selectedItems.push({
                     name: item.name,
@@ -1309,6 +1300,7 @@ window.initMaterialExchangeSellPage = function initMaterialExchangeSellPage(root
             let hasError = false;
             const disabledForSubmit = [];
             qtyInputs.forEach(input => {
+                if (input.disabled) return;
                 const qty = parseInt(input.value) || 0;
                 const max = parseInt(input.dataset.max);
                 if (qty <= 0) {
@@ -1334,11 +1326,7 @@ window.initMaterialExchangeSellPage = function initMaterialExchangeSellPage(root
         });
     }
 
-    // Initial update (only if invoice elements exist)
     const hasInvoice = query('#invoiceContent') && query('#invoiceItems');
-    if (hasInvoice) {
-        updateInvoice();
-    }
 
     function captureSellState() {
         return {
@@ -1385,7 +1373,6 @@ window.initMaterialExchangeSellPage = function initMaterialExchangeSellPage(root
     }
 
     applyPersistedState();
-    if (hasInvoice) updateInvoice();
     syncSellInputMode();
     applySellFilter();
 

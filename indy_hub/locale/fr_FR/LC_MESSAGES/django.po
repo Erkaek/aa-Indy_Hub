@@ -2367,3 +2367,24 @@ msgstr "Tout remettre à zéro"
 #: templates/indy_hub/industry/Craft_BP_v2.html
 msgid "Max all uses the selected locations. Reset all clears every allocation."
 msgstr "« Tout au max » utilise le stock des lieux sélectionnés. « Tout remettre à zéro » efface toutes les allocations."
+
+#: views/material_exchange.py
+msgid "Select one of your characters to sell these items."
+msgstr "Sélectionnez un de vos personnages pour vendre ces objets."
+
+#: views/material_exchange.py
+#, python-format
+msgid "%(item)s has only %(available)s units available after reservations."
+msgstr "Quantité disponible pour %(item)s après déduction des réservations : %(available)s."
+
+#: templates/indy_hub/industry/Craft_BP_v2.html templates/indy_hub/industry/structure_registry.html
+msgid "Craft uses the tax rates saved for each structure. ESI sync does not select a corporation, alliance or public rate for your character."
+msgstr "Craft utilise les taux de taxe enregistrés pour chaque structure. La synchronisation ESI ne détermine pas si le tarif de corporation, d’alliance ou public s’applique à votre personnage."
+
+#: templates/indy_hub/industry/structure_registry.html
+msgid "Duplicate"
+msgstr "Dupliquer"
+
+#: templates/indy_hub/industry/structure_registry.html
+msgid "If your in-game rate differs, use Duplicate to save a personal tax profile and select that copy in Craft."
+msgstr "Si le taux affiché en jeu diffère, utilisez « Dupliquer » pour enregistrer vos propres taux, puis sélectionnez cette copie dans Craft."

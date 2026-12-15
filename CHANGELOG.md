@@ -9,28 +9,13 @@ Entries should stay short and grouped by meaningful outcomes. Each release shoul
 
 ## [Unreleased]
 
-### Changed
-
-- Upgrade documentation: provide one concise 1.18.3-to-1.19.0 procedure, link the upstream SDE 2 installation guide, and clarify that an existing shared prefork worker is sufficient.
-
-- Craft workspace: reorganize Stock controls and structure category assignments using native Bootstrap 5 components, and group Build items by category while retaining production quantities and final-product markers.
-
-### Added
-
-- Stock allocation: add per-item Max and Max all controls that respect available stock, selected locations and production demand.
-- Craft verification: add browser performance checks for Stock and all nine workspace tabs, including bulk actions and deferred-view consistency. See the [verification guide](docs/deployment/CRAFT_VERIFICATION.md).
-
-### Fixed
-
-- Frontend tooling: update the locked cross-spawn dependency to 7.1.2.
-
-- Craft responsiveness: share calculations within each render and decision analysis, refresh hidden views when opened, and prevent duplicate click handlers after workspace initialization. Keep Plan profit quantities current and ignore stale financial completion flags after newer edits.
-
-- Structure category assignments: recognize Apply as a user edit so category-only changes are saved and retained after reloading.
-
-## [1.19.0] - 2026-11-24
+## [1.19.0] - 2026-12-15
 
 ### Changed
+
+- The [upgrade guide](https://github.com/Erkaek/aa-Indy_Hub/blob/main/docs/UPGRADE_NOTES.md#upgrading-from-1183-to-1190) now covers the move from 1.18.3, the upstream SDE 2 setup and when an existing shared prefork worker is sufficient.
+
+- Craft groups stock controls and structure assignments by task. Build groups items by category and retains production quantities and final-product markers. The planner and structure registry explain how saved facility tax rates are used and how to set personal rates.
 
 - Releases: publish final versions from a maintainer-pushed Git tag, verify synchronized source/archive versions and dated release notes before uploading, and create the matching GitHub release after PyPI succeeds.
 
@@ -56,6 +41,10 @@ Entries should stay short and grouped by meaningful outcomes. Each release shoul
 
 ### Added
 
+- Stock now offers **Max** for one item and **Max all** for the whole plan. Both respect available stock, selected locations and production demand.
+
+- Browser performance checks cover Stock, all nine Craft tabs, bulk actions and deferred updates. See the [verification guide](https://github.com/Erkaek/aa-Indy_Hub/blob/main/docs/deployment/CRAFT_VERIFICATION.md).
+
 - Maintenance: add weekly dependency compatibility checks with persistent passing environments, repeated regression confirmation and a single deduplicated issue. Submit resolved Python inventories for security alerts; restrict Dependabot to security update PRs.
 
 - Industry compatibility: automatically compare the installed SDE's official industrial content with the reference, persist shared evidence and invalidate derived caches. Equivalent CCP builds no longer require a module release. Adds migration `0118`, a ten-minute Celery task and `check_industry_rules` diagnostics/offline command.
@@ -63,6 +52,16 @@ Entries should stay short and grouped by meaningful outcomes. Each release shoul
 - Crafting Projects / Financial tab: added a **For sale** switch, a selling-character selector with cached-skill Sales Tax, a reusable per-character Broker Fee override, manual Safety Tax, and net revenue/profit after market fees without additional ESI requests. Sell fees stay hidden and are not applied when the switch is off.
 
 ### Fixed
+
+- Manual Material Exchange sales now deduct open reservations from the selected character's stock, including when two orders arrive together. Fully reserved items show zero available. Changing the number of rows no longer creates a draft sell order.
+
+- Paste imports retain accepted items from other pages and keep manually entered quantities separate.
+
+- Craft reuses calculations within each render, refreshes hidden views when opened and avoids duplicate click handlers. Plan uses current profit quantities even after delayed price responses.
+
+- Applying a structure category assignment now marks the table as edited so **Save table** retains category-only changes.
+
+- Updated the frontend lockfile to cross-spawn 7.1.2.
 
 - Maintenance: preserve native build isolation for third-party source packages in dependency checks while keeping Indy Hub's own build backend pinned.
 

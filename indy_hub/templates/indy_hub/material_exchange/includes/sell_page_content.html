@@ -389,7 +389,7 @@
                                             data-type-name="{{ item.type_name }}"
                                             data-group-name="{{ item.group_name|default:'' }}"
                                             data-unit-price="{{ item.buy_price_from_member|floatformat:2 }}"
-                                            data-max-qty="{{ item.available_quantity|default:item.user_quantity }}">
+                                            data-max-qty="{{ item.available_quantity }}">
                                             <td>
                                                 <img
                                                     src="{{ item.image_url }}"
@@ -407,7 +407,7 @@
                                             </td>
                                             <td class="text-end">
                                                 <div class="d-flex flex-column align-items-end gap-1">
-                                                    <span class="badge bg-success">{{ item.available_quantity|default:item.user_quantity|intcomma }}</span>
+                                                    <span class="badge bg-success">{{ item.available_quantity|intcomma }}</span>
                                                     {% if item.reserved_quantity|default:0 > 0 %}
                                                     <small class="text-danger text-end d-block">{% trans "Reserved" %} {{ item.reserved_quantity|default:0|intcomma }}</small>
                                                     {% endif %}
@@ -426,19 +426,20 @@
                                                             id="qty-{{ item.type_id }}"
                                                             class="form-control qty-input"
                                                             min="0"
-                                                            max="{{ item.available_quantity|default:item.user_quantity }}"
+                                                            max="{{ item.available_quantity }}"
                                                             value="0"
                                                             data-type-id="{{ item.type_id }}"
-                                                                data-max="{{ item.available_quantity|default:item.user_quantity }}">
+                                                            data-max="{{ item.available_quantity }}"
+                                                            {% if not item.available_quantity %}disabled{% endif %}>
                                                         <div class="qty-btns" role="group" aria-label="{% trans 'Quantity shortcuts' %}">
                                                             <button type="button" class="btn btn-secondary btn-sm qty-btn" data-action="zero" title="{% trans 'Zero' %}" aria-label="{% trans 'Zero' %}">
                                                                 <i class="fas fa-ban" aria-hidden="true"></i>
                                                             </button>
-                                                            <button type="button" class="btn btn-secondary btn-sm qty-btn" data-action="max">{% trans "Max" %}</button>
+                                                            <button type="button" class="btn btn-secondary btn-sm qty-btn" data-action="max" {% if not item.available_quantity %}disabled{% endif %}>{% trans "Max" %}</button>
                                                         </div>
                                                     </div>
                                                     <div class="qty-error" id="error-{{ item.type_id }}">
-                                                        {% trans "Max:" %} {{ item.available_quantity|default:item.user_quantity|intcomma }}
+                                                        {% trans "Max:" %} {{ item.available_quantity|intcomma }}
                                                     </div>
                                                 </div>
                                             </td>
@@ -447,52 +448,6 @@
                                     </tbody>
                                 </table>
                             </div>
-                            {% if sell_is_paginated %}
-                            <div class="d-flex flex-column flex-md-row justify-content-between align-items-center gap-3 mt-3">
-                                <div class="d-flex align-items-center gap-2 small text-body-secondary">
-                                    <span>
-                                        {% blocktrans with current=sell_page_obj.number total=sell_page_obj.paginator.num_pages count=sell_page_obj.paginator.count %}Page {{ current }} of {{ total }} · {{ count }} items{% endblocktrans %}
-                                    </span>
-                                    <form method="get" class="d-flex align-items-center gap-2 ms-md-2">
-                                        {% if active_character_tab %}
-                                        <input type="hidden" name="character" value="{{ active_character_tab }}">
-                                        {% endif %}
-                                        <input type="hidden" name="page" value="1">
-                                        <label for="sellPerPageSelect" class="small text-body-secondary mb-0">{% trans "Rows" %}</label>
-                                        <select
-                                            id="sellPerPageSelect"
-                                            name="per_page"
-                                            class="form-select form-select-sm"
-                                            onchange="this.form.submit()">
-                                            {% for option in sell_per_page_options %}
-                                            <option value="{{ option }}" {% if sell_per_page == option %}selected{% endif %}>{{ option }}</option>
-                                            {% endfor %}
-                                        </select>
-                                    </form>
-                                </div>
-                                <ul class="pagination pagination-sm mb-0">
-                                    {% if sell_page_obj.has_previous %}
-                                    <li class="page-item">
-                                        <a class="page-link" href="?page=1&per_page={{ sell_per_page }}{% if active_character_tab %}&character={{ active_character_tab }}{% endif %}">{% trans "First" %}</a>
-                                    </li>
-                                    <li class="page-item">
-                                        <a class="page-link" href="?page={{ sell_page_obj.previous_page_number }}&per_page={{ sell_per_page }}{% if active_character_tab %}&character={{ active_character_tab }}{% endif %}">{% trans "Previous" %}</a>
-                                    </li>
-                                    {% endif %}
-                                    <li class="page-item disabled">
-                                        <span class="page-link">{% trans "Page" %} {{ sell_page_obj.number }} / {{ sell_page_obj.paginator.num_pages }}</span>
-                                    </li>
-                                    {% if sell_page_obj.has_next %}
-                                    <li class="page-item">
-                                        <a class="page-link" href="?page={{ sell_page_obj.next_page_number }}&per_page={{ sell_per_page }}{% if active_character_tab %}&character={{ active_character_tab }}{% endif %}">{% trans "Next" %}</a>
-                                    </li>
-                                    <li class="page-item">
-                                        <a class="page-link" href="?page={{ sell_page_obj.paginator.num_pages }}&per_page={{ sell_per_page }}{% if active_character_tab %}&character={{ active_character_tab }}{% endif %}">{% trans "Last" %}</a>
-                                    </li>
-                                    {% endif %}
-                                </ul>
-                            </div>
-                            {% endif %}
                             <div id="sellSearchEmpty" class="alert alert-warning mt-3 d-none mb-0">
                                 <i class="fas fa-search me-2"></i>
                                 {% trans "No matching items for your search." %}
@@ -505,6 +460,54 @@
                             {% endif %}
                         </div>
                     </form>
+                    {% if sell_page_obj.paginator.count > sell_per_page_options.0 %}
+                    <div class="d-flex flex-column flex-md-row justify-content-between align-items-center gap-3 mt-3" data-sell-mode-panel="manual">
+                        <div class="d-flex align-items-center gap-2 small text-body-secondary">
+                            <span>
+                                {% blocktrans with current=sell_page_obj.number total=sell_page_obj.paginator.num_pages count=sell_page_obj.paginator.count %}Page {{ current }} of {{ total }} · {{ count }} items{% endblocktrans %}
+                            </span>
+                            <form method="get" class="d-flex align-items-center gap-2 ms-md-2">
+                                {% if active_character_tab %}
+                                <input type="hidden" name="character" value="{{ active_character_tab }}">
+                                {% endif %}
+                                <input type="hidden" name="page" value="1">
+                                <label for="sellPerPageSelect" class="small text-body-secondary mb-0">{% trans "Rows" %}</label>
+                                <select
+                                    id="sellPerPageSelect"
+                                    name="per_page"
+                                    class="form-select form-select-sm"
+                                    onchange="this.form.requestSubmit()">
+                                    {% for option in sell_per_page_options %}
+                                    <option value="{{ option }}" {% if sell_per_page == option %}selected{% endif %}>{{ option }}</option>
+                                    {% endfor %}
+                                </select>
+                            </form>
+                        </div>
+                        {% if sell_is_paginated %}
+                        <ul class="pagination pagination-sm mb-0">
+                            {% if sell_page_obj.has_previous %}
+                            <li class="page-item">
+                                <a class="page-link" href="?page=1&per_page={{ sell_per_page }}{% if active_character_tab %}&character={{ active_character_tab }}{% endif %}">{% trans "First" %}</a>
+                            </li>
+                            <li class="page-item">
+                                <a class="page-link" href="?page={{ sell_page_obj.previous_page_number }}&per_page={{ sell_per_page }}{% if active_character_tab %}&character={{ active_character_tab }}{% endif %}">{% trans "Previous" %}</a>
+                            </li>
+                            {% endif %}
+                            <li class="page-item disabled">
+                                <span class="page-link">{% trans "Page" %} {{ sell_page_obj.number }} / {{ sell_page_obj.paginator.num_pages }}</span>
+                            </li>
+                            {% if sell_page_obj.has_next %}
+                            <li class="page-item">
+                                <a class="page-link" href="?page={{ sell_page_obj.next_page_number }}&per_page={{ sell_per_page }}{% if active_character_tab %}&character={{ active_character_tab }}{% endif %}">{% trans "Next" %}</a>
+                            </li>
+                            <li class="page-item">
+                                <a class="page-link" href="?page={{ sell_page_obj.paginator.num_pages }}&per_page={{ sell_per_page }}{% if active_character_tab %}&character={{ active_character_tab }}{% endif %}">{% trans "Last" %}</a>
+                            </li>
+                            {% endif %}
+                        </ul>
+                        {% endif %}
+                    </div>
+                    {% endif %}
                 </div>
             </div>
 

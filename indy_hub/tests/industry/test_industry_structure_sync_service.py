@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 # Standard Library
+from decimal import Decimal
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -308,6 +309,7 @@ class IndustryStructureSyncServiceTests(TestCase):
             system_security_band=IndustryStructure.SecurityBand.HIGHSEC,
             external_structure_id=1020000000002,
             owner_corporation_id=98134807,
+            manufacturing_tax_percent=Decimal("0.750"),
             owner_corporation_name="Acme Corp",
             sync_source=IndustryStructure.SyncSource.ESI_CORPORATION,
             visibility_scope=IndustryStructure.VisibilityScope.PUBLIC,
@@ -321,6 +323,7 @@ class IndustryStructureSyncServiceTests(TestCase):
 
         self.assertEqual(summary["errors"], [])
         structure.refresh_from_db()
+        self.assertEqual(structure.manufacturing_tax_percent, Decimal("0.750"))
         self.assertEqual(structure.solar_system_id, 30000142)
         self.assertEqual(structure.solar_system_name, "Jita")
         self.assertEqual(structure.constellation_id, 20000020)

@@ -53,7 +53,7 @@ See [industry compatibility troubleshooting](INDUSTRY_RULES.md#automatic-global-
 for the reported error. The compatibility check normally runs automatically;
 there is no recurring manual qualification step.
 
-For changes in this release, see the [changelog](../CHANGELOG.md#1190---2026-11-24).
+For changes in this release, see the [changelog](../CHANGELOG.md#1190---2026-12-15).
 
 ## Standard upgrade
 

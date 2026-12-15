@@ -149,6 +149,10 @@ class IndustryStructureRegistryViewTests(TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertIn("Raitaru Prime", response.content.decode())
+        self.assertContains(
+            response, "Craft uses the tax rates saved for each structure."
+        )
+        self.assertContains(response, "use Duplicate to save a personal tax profile")
         self.assertIn(
             "Standup XL-Set Ship Manufacturing Efficiency II",
             response.content.decode(),

@@ -25,7 +25,7 @@ from django.utils.translation import gettext_lazy as _
 from django.views.decorators.http import require_http_methods
 
 # Alliance Auth
-from allianceauth.authentication.models import UserProfile
+from allianceauth.authentication.models import CharacterOwnership, UserProfile
 from allianceauth.services.hooks import get_extension_logger
 from esi.decorators import tokens_required
 
@@ -595,9 +595,6 @@ def _resolve_user_character_names_map(user) -> dict[int, str]:
 
     names: dict[int, str] = {}
     try:
-        # Alliance Auth
-        from allianceauth.authentication.models import CharacterOwnership
-
         ownerships = CharacterOwnership.objects.select_related("character").filter(
             user=user
         )
@@ -1133,6 +1130,12 @@ def _has_reliable_sell_reference_price(
 def _extract_submitted_sell_quantities(request) -> dict[int, int]:
     """Return submitted sell quantities from manual inputs or paste-import JSON."""
 
+    if request.POST.get("sell_input_mode") == "paste":
+        raw_payload = (request.POST.get("paste_quantities_json") or "").strip()
+        if raw_payload:
+            # Only the JSON includes accepted items outside the current page.
+            return _parse_pasted_sell_quantities(raw_payload)
+
     submitted_quantities: dict[int, int] = {}
     for key, value in request.POST.items():
         if not key.startswith("qty_"):
@@ -1151,21 +1154,19 @@ def _extract_submitted_sell_quantities(request) -> dict[int, int]:
             continue
         submitted_quantities[int(type_id_str)] = qty
 
-    if submitted_quantities or request.POST.get("sell_input_mode") != "paste":
-        return submitted_quantities
+    return submitted_quantities
 
-    raw_payload = (request.POST.get("paste_quantities_json") or "").strip()
-    if not raw_payload:
-        return submitted_quantities
 
+def _parse_pasted_sell_quantities(raw_payload: str) -> dict[int, int]:
     try:
         payload = json.loads(raw_payload)
-    except (TypeError, ValueError, json.JSONDecodeError):
-        return submitted_quantities
+    except ValueError:
+        return {}
 
     if not isinstance(payload, dict):
-        return submitted_quantities
+        return {}
 
+    submitted_quantities: dict[int, int] = {}
     for raw_type_id, raw_qty in payload.items():
         try:
             type_id = int(raw_type_id)
@@ -1664,6 +1665,19 @@ def material_exchange_sell(request, tokens=None):
 
     if request.method == "POST":
         is_paste_mode = request.POST.get("sell_input_mode") == "paste"
+        character_id_raw = request.POST.get("character_id", "").strip()
+        order_character_id = None
+        if not is_paste_mode or character_id_raw:
+            try:
+                order_character_id = int(character_id_raw)
+            except ValueError:
+                order_character_id = 0
+            if not 0 < order_character_id < 2**63:
+                messages.error(
+                    request, _("Select one of your characters to sell these items.")
+                )
+                return redirect("indy_hub:material_exchange_sell")
+
         accepted_location_ids = _get_material_exchange_location_ids(config)
         accepted_location_summary = _get_material_exchange_location_summary(
             config
@@ -1671,9 +1685,11 @@ def material_exchange_sell(request, tokens=None):
         user_assets: dict[int, int] = {}
         allowed_type_ids = None
         if not is_paste_mode:
-            user_assets, scope_missing = _fetch_user_assets_for_structure(
-                request.user,
-                accepted_location_ids or [int(config.structure_id)],
+            _all_assets, assets_by_character, scope_missing = (
+                _fetch_user_assets_for_structure_data(
+                    request.user,
+                    accepted_location_ids or [int(config.structure_id)],
+                )
             )
             if scope_missing:
                 # Avoid transient flash messaging for missing scopes; the page already
@@ -1681,6 +1697,7 @@ def material_exchange_sell(request, tokens=None):
                 _ensure_sell_assets_refresh_started(request.user)
                 return redirect("indy_hub:material_exchange_sell")
 
+            user_assets = assets_by_character.get(order_character_id, {})
             if not user_assets:
                 messages.error(
                     request,
@@ -1833,26 +1850,54 @@ def material_exchange_sell(request, tokens=None):
                 )
                 return redirect("indy_hub:material_exchange_sell")
 
-            # Get order reference from client (generated in JavaScript)
             client_order_ref = request.POST.get("order_reference", "").strip()
-            character_id_raw = request.POST.get("character_id", "").strip()
-            try:
-                order_character_id = int(character_id_raw) if character_id_raw else None
-            except (TypeError, ValueError):
-                order_character_id = None
+            with transaction.atomic():
+                # Lock a stable row even for the first order, when there are no
+                # lines to lock yet. Keep inventory and price I/O outside the lock.
+                if order_character_id is not None and not (
+                    CharacterOwnership.objects.select_for_update()
+                    .filter(
+                        user=request.user, character__character_id=order_character_id
+                    )
+                    .exists()
+                ):
+                    messages.error(
+                        request, _("Select one of your characters to sell these items.")
+                    )
+                    return redirect("indy_hub:material_exchange_sell")
+                if not is_paste_mode:
+                    reserved = _get_sell_reserved_quantities(
+                        config,
+                        character_id=order_character_id,
+                        type_ids=set(submitted_quantities),
+                    )
+                    for item in items_to_create:
+                        type_id = item["type_id"]
+                        available = max(
+                            user_assets[type_id] - reserved.get(type_id, 0), 0
+                        )
+                        if item["quantity"] > available:
+                            messages.error(
+                                request,
+                                _(
+                                    "%(item)s has only %(available)s units available after reservations."
+                                )
+                                % {"item": item["type_name"], "available": available},
+                            )
+                            return redirect("indy_hub:material_exchange_sell")
 
-            order = MaterialExchangeSellOrder.objects.create(
-                config=config,
-                seller=request.user,
-                character_id=order_character_id,
-                status=MaterialExchangeSellOrder.Status.DRAFT,
-                order_reference=client_order_ref if client_order_ref else None,
-            )
-            for item_data in items_to_create:
-                MaterialExchangeSellOrderItem.objects.create(order=order, **item_data)
-
-            order.rounded_total_price = rounded_total_payout
-            order.save(update_fields=["rounded_total_price", "updated_at"])
+                order = MaterialExchangeSellOrder.objects.create(
+                    config=config,
+                    seller=request.user,
+                    character_id=order_character_id,
+                    status=MaterialExchangeSellOrder.Status.DRAFT,
+                    order_reference=client_order_ref or None,
+                    rounded_total_price=rounded_total_payout,
+                )
+                for item_data in items_to_create:
+                    MaterialExchangeSellOrderItem.objects.create(
+                        order=order, **item_data
+                    )
 
             messages.success(
                 request,

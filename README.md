@@ -6,7 +6,7 @@ alliances manage blueprints, industry jobs, copy requests, production projects,
 and internal material trading.
 
 Version `1.19.0` requires Python 3.12+, django-esi 10.2+ and django-eveonline-sde 2.
-See the [changelog](CHANGELOG.md#1190---2026-11-24) for changes since `1.18.3`
+See the [changelog](CHANGELOG.md#1190---2026-12-15) for changes since `1.18.3`
 and the [upgrade notes](docs/UPGRADE_NOTES.md) before updating an existing installation.
 
 ## Features
