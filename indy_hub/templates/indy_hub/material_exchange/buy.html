@@ -2,6 +2,7 @@
 {% load i18n %}
 {% load static %}
 {% load humanize %}
+{% load material_exchange %}
 {% load tz %}
 
 {% block page_title %}{% trans "Buy Materials from Hub" %}{% endblock page_title %}
@@ -199,7 +200,7 @@
                                         data-type-id="{{ item.type_id }}"
                                         data-type-name="{{ item.type_name }}"
                                         data-group-name="{{ item.group_name|default:'' }}"
-                                        data-unit-price="{{ item.sell_price_to_member|floatformat:2 }}"
+                                        data-unit-price="{{ item.sell_price_to_member|exchange_price_text }}"
                                         data-max-qty="{{ item.available_quantity|default:item.quantity }}">
                                         <td>
                                             <img
@@ -221,7 +222,7 @@
                                             </div>
                                         </td>
                                         <td class="text-end text-primary fw-semibold">
-                                            {{ item.sell_price_to_member|floatformat:2|intcomma }} ISK
+                                            {{ item.sell_price_to_member|exchange_price }} ISK
                                         </td>
                                         <td class="text-center">
                                             <div class="qty-cell">
@@ -299,8 +300,10 @@
         {% endif %}
 </div>
 
+<script src="{% static 'indy_hub/js/material_exchange_prices.js' %}"></script>
 <script>
 document.addEventListener('DOMContentLoaded', function() {
+    const { parsePrice, formatNumber, formatWholeISK } = window.IndyHubExchangePrices;
     const cleanUrl = new URL(window.location.href);
     if (cleanUrl.searchParams.get('refreshed') === '1') {
         cleanUrl.searchParams.delete('refreshed');
@@ -417,28 +420,6 @@ document.addEventListener('DOMContentLoaded', function() {
         updateInvoice();
     });
 
-    function formatNumber(num) {
-        return new Intl.NumberFormat(window.getIndyHubLocale(), {
-            minimumFractionDigits: 2,
-            maximumFractionDigits: 2
-        }).format(num);
-    }
-
-    function formatWholeISK(num) {
-        return new Intl.NumberFormat(window.getIndyHubLocale(), {
-            minimumFractionDigits: 0,
-            maximumFractionDigits: 0
-        }).format(num);
-    }
-
-    function toCents(value) {
-        const numeric = Number.parseFloat(value);
-        if (!Number.isFinite(numeric)) {
-            return 0;
-        }
-        return Math.round(numeric * 100);
-    }
-
     function checkQuantityLimit(input) {
         const qty = parseInt(input.value) || 0;
         const max = parseInt(input.dataset.max);
@@ -462,7 +443,7 @@ document.addEventListener('DOMContentLoaded', function() {
 
     function updateInvoice() {
         const selectedItems = [];
-        let totalCents = 0;
+        let total = 0n;
 
         qtyInputs.forEach(input => {
             const qty = parseInt(input.value) || 0;
@@ -474,31 +455,26 @@ document.addEventListener('DOMContentLoaded', function() {
             if (qty > 0) {
                 const typeId = input.dataset.typeId;
                 const typeName = row.dataset.typeName;
-                const unitPrice = parseFloat(row.dataset.unitPrice);
+                const unitPrice = parsePrice(row.dataset.unitPrice);
                 const max = parseInt(input.dataset.max);
 
                 // Use actual qty or max, whichever is lower for calculation
                 const effectiveQty = Math.min(qty, max);
-                const unitPriceCents = toCents(row.dataset.unitPrice);
-                const subtotalCents = unitPriceCents * effectiveQty;
-                const subtotal = subtotalCents / 100;
+                const subtotal = unitPrice * BigInt(effectiveQty);
 
                 selectedItems.push({
                     name: typeName,
                     qty: effectiveQty,
-                    unitPrice: unitPrice,
-                    subtotal: subtotal
+                    unitPrice,
+                    subtotal
                 });
 
-                totalCents += subtotalCents;
+                total += subtotal;
                 row.classList.add('selected');
             } else {
                 row.classList.remove('selected');
             }
         });
-
-        // Match backend `MaterialExchangeBuyOrder.total_price`: ceil to whole ISK.
-        const total = Math.ceil(totalCents / 100);
 
         const emptyInvoice = document.getElementById('invoiceContent');
         const invoiceItems = document.getElementById('invoiceItems');

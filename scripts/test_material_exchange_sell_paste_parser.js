@@ -1,3 +1,4 @@
+const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
@@ -37,6 +38,19 @@ const context = {
 };
 
 vm.createContext(context);
+const priceSource = fs.readFileSync(path.join(__dirname, '..', 'indy_hub', 'static', 'indy_hub', 'js', 'material_exchange_prices.js'), 'utf8');
+vm.runInContext(priceSource, context);
+const { parsePrice, formatNumber, formatWholeISK } = context.window.IndyHubExchangePrices;
+for (const locale of ['de', 'fr-FR', 'en']) {
+    context.window.getIndyHubLocale = () => locale;
+    assert.equal(formatNumber(parsePrice('0.525')), locale === 'en' ? '0.525' : '0,525');
+    assert.equal(formatWholeISK(parsePrice('0.525') * 1000n), '525');
+    assert.equal(formatWholeISK(parsePrice('5.25') * 10n), '53');
+    assert.equal(formatWholeISK(parsePrice('0.535551') + parsePrice('0.464449')), '1');
+    assert.equal(formatWholeISK(parsePrice('0.000001') + parsePrice('1.00')), '2');
+}
+assert.equal(formatNumber(parsePrice('999999999999999999.99')), '999,999,999,999,999,999.99');
+assert.throws(() => parsePrice('0,525'), /Invalid Material Exchange price/);
 vm.runInContext(extractParserSource(source), context);
 
 if (typeof context.buildPasteEntries !== 'function') {

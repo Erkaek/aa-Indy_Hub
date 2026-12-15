@@ -88,6 +88,40 @@ class SellFixture:
 
 
 class SellReservationTests(SellFixture, TestCase):
+    def test_locale_and_paste_catalog_keep_exact_prices_until_order_rounding(self):
+        self.config.sell_markup_percent = Decimal("5")
+        self.config.save()
+        self.prices[34]["buy"] = Decimal("0.50")
+        for language, display in (("en", "0.525"), ("de", "0,525"), ("fr-fr", "0,525")):
+            with self.subTest(language=language):
+                self.client.cookies["django_language"] = language
+                html = self.fragment()
+                row = html.select_one("#qty-34").find_parent("tr")
+                self.assertEqual(row["data-unit-price"], "0.525")
+                self.assertIn(f"{display} ISK", row.get_text())
+                prices = json.loads(html.select_one("#sellPasteCatalogData").string)
+                self.assertEqual(
+                    next(p["unit_price"] for p in prices if p["type_id"] == 34), "0.525"
+                )
+        self.manual(1)
+        item = MaterialExchangeSellOrderItem.objects.get()
+        self.assertEqual(item.unit_price, Decimal("0.525"))
+        self.assertEqual(item.total_price, Decimal("0.525"))
+        self.assertEqual(item.order.total_price, Decimal("1"))
+        self.client.post(
+            self.url,
+            {
+                "sell_input_mode": "paste",
+                "paste_quantities_json": json.dumps({"34": 1000}),
+            },
+        )
+        pasted = MaterialExchangeSellOrderItem.objects.get(quantity=1000)
+        self.assertEqual(pasted.unit_price, Decimal("0.525"))
+        self.assertEqual(pasted.order.total_price, Decimal("525"))
+        self.assertEqual(
+            pasted.order.update_rounded_total_price(save=False), Decimal("525")
+        )
+
     def test_full_reservation_stays_zero_and_repeated_post_is_refused(self):
         self.manual(10)
         html = self.fragment()

@@ -128,9 +128,11 @@ def _sanitize_production_workspace_state(
         return normalized
 
     def sanitize_positive_float(value):
+        if isinstance(value, bool):
+            return 0.0
         try:
             num = float(value or 0)
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             return 0.0
         if not isfinite(num):
             return 0.0
@@ -165,6 +167,19 @@ def _sanitize_production_workspace_state(
 
     existing_workspace_state = strip_project_workspace_cache(
         getattr(project, "workspace_state", None)
+    )
+
+    # Older clients omit these fields. Explicit empty collections clear them.
+    location_filters = sanitize_list(
+        data.get(
+            "stockLocationFilters", existing_workspace_state.get("stockLocationFilters")
+        )
+    )
+    revenue_overrides = sanitize_dict(
+        data.get(
+            "outputGroupRevenueOverrides",
+            existing_workspace_state.get("outputGroupRevenueOverrides"),
+        )
     )
 
     simulation_name = str(
@@ -205,6 +220,23 @@ def _sanitize_production_workspace_state(
         "use_corp_blueprints": use_corp_blueprints,
         "buyTypeIds": sanitize_list(data.get("buyTypeIds")),
         "stockAllocations": sanitize_dict(data.get("stockAllocations")),
+        "stockLocationFilters": list(
+            dict.fromkeys(
+                key.strip()
+                for key in location_filters
+                if isinstance(key, str)
+                and re.fullmatch(r"(?:id:[1-9][0-9]*|name:.*)", key.strip())
+            )
+        ),
+        "outputGroupRevenueOverrides": {
+            key.strip(): amount
+            for key, value in revenue_overrides.items()
+            if isinstance(key, str)
+            and re.fullmatch(
+                r"output-group-(?:(?:standalone|default)-)?[0-9]+", key.strip()
+            )
+            and (amount := sanitize_positive_float(value)) > 0
+        },
         "manualPrices": sanitize_list(data.get("manualPrices")),
         "decisionBuyTolerance": str(data.get("decisionBuyTolerance") or ""),
         "revenueMode": (
@@ -303,7 +335,7 @@ def _apply_workspace_state_to_project(
         # Stock, prices, decisions and structure edits do not replace recipes
         # with newer SDE data. Refresh only derived bonuses for the new choices.
         server_cached_payload = refresh_project_payload_industry_rules(
-            saved_payload, workspace_state, force=True
+            saved_payload, workspace_state, user=project.user, force=True
         )
         server_cached_payload["workspace_state"] = strip_project_workspace_cache(
             workspace_state
@@ -499,6 +531,7 @@ def temporary_production_project_payload(request, temp_project_ref: str):
             payload = refresh_project_payload_industry_rules(
                 cached_payload,
                 temp_state.get("workspace_state"),
+                user=request.user,
                 force=include_full_structure_options,
                 include_full_structure_options=include_full_structure_options,
             )
@@ -752,6 +785,7 @@ def production_project_payload(request, project_ref: str):
             payload = refresh_project_payload_industry_rules(
                 payload,
                 project.workspace_state,
+                user=request.user,
                 force=include_full_structure_options,
                 include_full_structure_options=include_full_structure_options,
             )
@@ -1422,6 +1456,7 @@ def craft_bp_payload(request, type_id: int):
         "craft_character_advisor": _to_serializable(craft_character_advisor),
         "structure_planner": _to_serializable(
             build_craft_structure_planner(
+                user=request.user,
                 product_type_id=product_type_id,
                 product_type_name="",
                 product_output_per_cycle=output_qty_per_run,
@@ -1635,7 +1670,9 @@ def toggle_favorite_structure(request):
     if structure_id <= 0:
         return JsonResponse({"error": "invalid_structure_id"}, status=400)
 
-    structure = get_object_or_404(IndustryStructure, pk=structure_id)
+    structure = get_object_or_404(
+        IndustryStructure.visible_to(request.user), pk=structure_id
+    )
     obj, created = UserFavoriteStructure.objects.get_or_create(
         user=request.user,
         structure=structure,

@@ -921,7 +921,7 @@ def project_workspace_preserves_recipe(
     )
 
 
-def get_project_structure_planner_signature() -> str:
+def get_project_structure_planner_signature(user=None) -> str:
     """Fingerprint live facility inputs, excluding the derived bonus cache.
 
     A saved recipe can stay frozen while rig loadouts, taxes, service flags and
@@ -935,10 +935,14 @@ def get_project_structure_planner_signature() -> str:
         and field.name not in {"created_at", "updated_at"}
     ]
     structures = list(
-        IndustryStructure.objects.order_by("pk").values(*structure_fields)
+        IndustryStructure.visible_to(user).order_by("pk").values(*structure_fields)
     )
     rigs = list(
-        IndustryStructureRig.objects.order_by("pk").values_list(
+        IndustryStructureRig.objects.filter(
+            structure_id__in=[row["id"] for row in structures]
+        )
+        .order_by("pk")
+        .values_list(
             "pk",
             "structure_id",
             "slot_index",
@@ -962,7 +966,12 @@ def get_project_structure_planner_signature() -> str:
         if systems
         else []
     )
-    content = json.dumps([structures, rigs, indices], sort_keys=True, default=str)
+    # Invalidate planners built before personal facilities were scoped to their owner.
+    content = json.dumps(
+        ["visible-v1", getattr(user, "pk", None), structures, rigs, indices],
+        sort_keys=True,
+        default=str,
+    )
     return hashlib.sha256(content.encode("utf-8")).hexdigest()
 
 
@@ -970,6 +979,7 @@ def refresh_project_payload_industry_rules(
     cached_payload: dict[str, object],
     workspace_state: dict[str, object] | None,
     *,
+    user=None,
     force: bool = False,
     include_full_structure_options: bool = False,
 ) -> dict[str, object]:
@@ -984,7 +994,7 @@ def refresh_project_payload_industry_rules(
     # These are current calculation policy, not part of the frozen SDE recipe.
     payload["calculation_parameters"] = get_craft_calculation_parameters()
     calculation_version = get_industry_calculation_cache_token()
-    registry_signature = get_project_structure_planner_signature()
+    registry_signature = get_project_structure_planner_signature(user)
     if (
         force
         or payload.get("cache_version") != PROJECT_WORKSPACE_PAYLOAD_CACHE_VERSION
@@ -994,6 +1004,7 @@ def refresh_project_payload_industry_rules(
     ):
         state = strip_project_workspace_cache(workspace_state)
         payload["structure_planner"] = build_craft_structure_planner(
+            user=user,
             product_type_id=None,
             product_type_name="",
             product_output_per_cycle=0,
@@ -1035,7 +1046,9 @@ def get_cached_project_workspace_payload(
         return None, False
 
     cached_signature = workspace_state.get(PROJECT_WORKSPACE_SDE_SIGNATURE_KEY)
-    payload = refresh_project_payload_industry_rules(cached_payload, workspace_state)
+    payload = refresh_project_payload_industry_rules(
+        cached_payload, workspace_state, user=project.user
+    )
     payload.update(
         {
             "project_id": project.id,
@@ -1992,7 +2005,9 @@ def build_project_workspace_payload(
             "calculation_parameters": get_craft_calculation_parameters(),
             "industry_rules_version": INDUSTRY_RULES_VERSION,
             "industry_calculation_version": get_industry_calculation_cache_token(),
-            "structure_planner_signature": get_project_structure_planner_signature(),
+            "structure_planner_signature": get_project_structure_planner_signature(
+                project.user
+            ),
             PROJECT_WORKSPACE_CORP_AUTHORIZATION_FINGERPRINT_KEY: sorted(
                 viewable_corporation_ids
             ),
@@ -2895,8 +2910,9 @@ def build_project_workspace_payload(
     )
 
     structure_planner_started_at = perf_counter()
-    registry_signature = get_project_structure_planner_signature()
+    registry_signature = get_project_structure_planner_signature(project.user)
     structure_planner = build_craft_structure_planner(
+        user=project.user,
         product_type_id=None,
         product_type_name="",
         product_output_per_cycle=0,

@@ -441,6 +441,7 @@ class CraftBlueprintPayloadApiTests(TestCase):
             mock_build_craft_character_advisor.return_value,
         )
         mock_build_structure_planner.assert_called_once_with(
+            user=self.user,
             product_type_id=2000,
             product_type_name="",
             product_output_per_cycle=2,

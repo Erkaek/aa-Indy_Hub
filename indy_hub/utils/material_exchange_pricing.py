@@ -11,11 +11,19 @@ Prices are based on Jita buy/sell plus a configurable markup, with an optional
 from __future__ import annotations
 
 # Standard Library
-from decimal import Decimal, InvalidOperation
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 
 MATERIAL_EXCHANGE_PRICE_MAX = Decimal("999999999999999999.99")
 MATERIAL_EXCHANGE_ORDER_TOTAL_MAX = Decimal("99999999999999999999")
 MATERIAL_EXCHANGE_PRICE_QUANTUM = Decimal("0.01")
+# Two market decimals and two percentage decimals divided by 100.
+MATERIAL_EXCHANGE_LINE_QUANTUM = Decimal("0.000001")
+
+
+def exchange_price_text(price: Decimal) -> str:
+    """Canonical machine-readable price, preserving at least two decimals."""
+    whole, _, fraction = format(price, "f").partition(".")
+    return f"{whole}.{fraction.rstrip('0').ljust(2, '0')}"
 
 
 def _to_decimal(value) -> Decimal:
@@ -78,6 +86,9 @@ def apply_markup_with_jita_bounds(
         if base_choice == "buy" and percent_d > 0 and jita_sell_d:
             price = min(price, jita_sell_d)
 
+    if price.is_finite() and abs(price) <= MATERIAL_EXCHANGE_PRICE_MAX:
+        # External quotes can have more digits than the stored market prices.
+        return price.quantize(MATERIAL_EXCHANGE_LINE_QUANTUM, rounding=ROUND_HALF_UP)
     return price
 
 

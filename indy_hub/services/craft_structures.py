@@ -829,6 +829,7 @@ def _fetch_craftable_item_rows(type_ids: list[int]) -> list[dict[str, object]]:
 
 def build_craft_structure_planner(
     *,
+    user=None,
     product_type_id: int | None,
     product_type_name: str,
     product_output_per_cycle: int,
@@ -875,7 +876,9 @@ def build_craft_structure_planner(
         }
 
     structures = list(
-        IndustryStructure.objects.prefetch_related("rigs").order_by(
+        IndustryStructure.visible_to(user)
+        .prefetch_related("rigs")
+        .order_by(
             "solar_system_name",
             "name",
             "id",
@@ -894,7 +897,7 @@ def build_craft_structure_planner(
     serialized_structures = [
         {
             "structure_id": int(structure.id),
-            "name": structure.name,
+            "name": structure.display_name,
             "system_name": structure.solar_system_name,
             "constellation_name": structure.constellation_name,
             "region_name": structure.region_name,
@@ -950,7 +953,7 @@ def build_craft_structure_planner(
             invalid_structures.append(
                 {
                     "structure_id": int(structure.id),
-                    "name": structure.name,
+                    "name": structure.display_name,
                     "error": " ".join(exc.messages),
                     "selected_type_ids": [
                         type_id
@@ -1033,7 +1036,7 @@ def build_craft_structure_planner(
                 if selection_error is None:
                     selection_error = {
                         "structure_id": selected_structure_id,
-                        "name": selected_structure.name,
+                        "name": selected_structure.display_name,
                         "error": calculation_error
                         or "The selected structure does not support this product's industry activity.",
                         "selection_only": True,
@@ -1044,7 +1047,9 @@ def build_craft_structure_planner(
                     )
                     invalid_structures.append(selection_error)
                 selection_error["selected_type_ids"].append(int(type_id))
-                invalid_selected_structure_names[int(type_id)] = selected_structure.name
+                invalid_selected_structure_names[int(type_id)] = (
+                    selected_structure.display_name
+                )
         total_needed = int(
             (craft_cycles_summary.get(type_id) or {}).get("total_needed")
             or (craft_cycles_summary.get(str(type_id)) or {}).get("total_needed")
@@ -1134,7 +1139,7 @@ def build_craft_structure_planner(
             options.append(
                 {
                     "structure_id": int(structure.id),
-                    "name": structure.name,
+                    "name": structure.display_name,
                     "structure_type_name": structure.structure_type_name,
                     "system_name": structure.solar_system_name,
                     "constellation_name": structure.constellation_name,

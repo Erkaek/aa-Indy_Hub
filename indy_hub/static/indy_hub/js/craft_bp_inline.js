@@ -14,7 +14,6 @@
     let isFetchingSimulations = false;
     let projectWorkspaceDirty = false;
     let projectWorkspaceStateInitialized = !isProjectWorkspace;
-    let projectWorkspaceDirtyBaselineSettled = !isProjectWorkspace;
     let projectWorkspaceUserInteracted = false;
     let projectWorkspaceAutoSavePromise = null;
     let pendingRecipeRefresh = ['1', 'true', 'yes'].includes(new URLSearchParams(window.location?.search || '').get('refresh_sde')?.toLowerCase());
@@ -219,6 +218,8 @@
             ...(snapshot.workspace_state && typeof snapshot.workspace_state === 'object' ? snapshot.workspace_state : {}),
             buyTypeIds: normalizedState.buyTypeIds,
             stockAllocations: normalizedState.stockAllocations,
+            stockLocationFilters: normalizedState.stockLocationFilters,
+            outputGroupRevenueOverrides: normalizedState.outputGroupRevenueOverrides,
             manualPrices: normalizedState.manualPrices,
             fuzzworkPrices: normalizedState.fuzzworkPrices,
             finalOutputQuantities: normalizedState.finalOutputQuantities,
@@ -976,17 +977,6 @@
         // Suppress startup/system-driven diffs until the user actually edits.
         if (!projectWorkspaceUserInteracted) {
             lastSavedProjectStateSignature = signature;
-            projectWorkspaceDirtyBaselineSettled = true;
-            setProjectWorkspaceDirty(false);
-            return;
-        }
-
-        // First post-bootstrap state emission often contains runtime-only
-        // normalizations (hydrated prices, tab sync, etc.). Treat that one as
-        // baseline, then resume normal dirty tracking for user edits.
-        if (!projectWorkspaceDirtyBaselineSettled) {
-            lastSavedProjectStateSignature = signature;
-            projectWorkspaceDirtyBaselineSettled = true;
             setProjectWorkspaceDirty(false);
             return;
         }
@@ -1026,7 +1016,10 @@
                 + '.financial-extra-name, .financial-extra-type, .financial-extra-qty, .financial-extra-price, '
                 + '#addFinancialExtraCostRowBtn, .financial-extra-remove, '
                 + '#marketFeeSellerCharacter, #marketFeeBrokerPercent, #marketFeeSafetyTaxPercent, '
-                + '.category-apply-btn, '
+                + '.category-apply-btn, .financial-row-reset, '
+                + '.craft-stock-max-btn, #stockMaxAllocationsBtn, #stockResetAllocationsBtn, '
+                + '#stockLocationFilterSelect, #stockLocationFilterClearBtn, '
+                + '.financial-output-group-override, .financial-output-group-override-reset, '
                 + 'input[data-type-id], select[data-type-id], textarea[data-type-id]'
             );
             if (!editableTarget) {
@@ -1069,18 +1062,9 @@
                 });
             }
             lastSavedProjectStateSignature = buildWorkspaceSignature(normalizedState);
-            projectWorkspaceDirtyBaselineSettled = false;
             projectWorkspaceUserInteracted = false;
             setProjectWorkspaceDirty(false);
         }
         projectWorkspaceStateInitialized = true;
-
-        if (isProjectWorkspace) {
-            // Safety net: if no session-state event arrives shortly after
-            // startup, do not keep baseline settlement open indefinitely.
-            window.setTimeout(() => {
-                projectWorkspaceDirtyBaselineSettled = true;
-            }, 2000);
-        }
     });
 })();

@@ -127,6 +127,66 @@ async function main() {
         await page.locator('#saveSimulationBtn').click();
         await page.waitForFunction(() => !document.getElementById('saveSimulationBtn').disabled);
     }
+    async function verifyWorkspaceEdits(project) {
+        const url = `${manifest.base_url}/indy_hub/craft/project/${project.ref}/`;
+        const stockRow = '.craft-stock-allocation-input[data-type-id="29992"]';
+        async function reopen() {
+            await page.goto(url, { waitUntil: 'networkidle' });
+            await waitReady();
+            await page.locator('#stock-tab-btn').click();
+            await waitReady();
+        }
+        async function saveAndReopen() {
+            const before = workspaceSaves.length;
+            await save();
+            assert.equal(workspaceSaves.length, before + 1, 'The edit alone must send one workspace save');
+            await page.evaluate(() => sessionStorage.clear());
+            await page.goto('about:blank');
+            await reopen();
+        }
+        await reopen();
+        for (const [button, expected] of [
+            ['#stockMaxAllocationsBtn', { 34317: 100 }],
+            ['#stockResetAllocationsBtn', {}],
+            ['.craft-stock-max-btn[data-type-id="29992"]', { 29992: 50 }],
+            ['#stockResetAllocationsBtn', {}],
+        ]) {
+            await page.locator(button).click();
+            await page.waitForFunction(() => !CRAFT_BP.stockAllocationCommitScheduled && !CRAFT_BP.stockAllocationRefreshScheduled);
+            await saveAndReopen();
+            assert.deepEqual(await page.evaluate(() => getCraftStockAllocations()), expected, button);
+        }
+        passed.push('Max all, per-item Max and Reset all each persist as the only edit');
+
+        const location = await page.evaluate(() => getCraftStockLocationEntries()
+            .find(entry => entry.items_by_type?.['29992'] === 20).location_key);
+        // Native keyboard input exercises the trusted change event used for dirty tracking.
+        const locations = page.locator('#stockLocationFilterSelect');
+        const index = await locations.evaluate((select, key) =>
+            Array.from(select.options).findIndex(option => option.value === key), location);
+        assert(index >= 0);
+        await locations.press('Home');
+        for (let i = 0; i < index; i++) await locations.press('ArrowDown');
+        assert.deepEqual(await page.evaluate(() => getCraftSelectedStockLocationKeys()), [location]);
+        await saveAndReopen();
+        assert.deepEqual(await page.evaluate(() => getCraftSelectedStockLocationKeys()), [location]);
+        assert.equal(await page.locator(stockRow).getAttribute('max'), '20');
+        await page.locator('#buy-tab-btn').click(); await waitReady();
+        const override = page.locator('.financial-output-group-override').first();
+        await override.fill('87654321');
+        await override.press('Tab');
+        await saveAndReopen();
+        assert.deepEqual(await page.evaluate(() => getOutputGroupRevenueOverrides()), { 'output-group-1': 87654321 });
+        await page.locator('#stockLocationFilterClearBtn').click();
+        await saveAndReopen();
+        assert.deepEqual(await page.evaluate(() => getCraftSelectedStockLocationKeys()), []);
+        assert.equal(await page.locator(stockRow).getAttribute('max'), '50');
+        await page.locator('#buy-tab-btn').click(); await waitReady();
+        await page.locator('.financial-output-group-override-reset').first().click();
+        await saveAndReopen();
+        assert.deepEqual(await page.evaluate(() => getOutputGroupRevenueOverrides()), {});
+        passed.push('stock locations and fit totals survive independent saves, reopen and explicit reset');
+    }
     async function verifyCategoryAssignments(project) {
         // Start before any tracked field has been edited: Apply alone must make
         // the project saveable, without relying on another input's dirty flag.
@@ -170,6 +230,7 @@ async function main() {
         await verifySandbox(page, output);
         if (!process.env.INDY_HUB_CRAFT_FUEL_ONLY) {
         const confessor = manifest.projects.find(project => project.blueprint_id === 34318);
+        await verifyWorkspaceEdits(confessor);
         await verifyCategoryAssignments(confessor);
         const response = await page.goto(`${manifest.base_url}/indy_hub/craft/project/${confessor.ref}/?refresh_sde=yes`, { waitUntil: 'networkidle' });
         assert.equal(response.status(), 200);

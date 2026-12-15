@@ -65,6 +65,7 @@ from ..utils.material_exchange_pricing import (
     MATERIAL_EXCHANGE_ORDER_TOTAL_MAX,
     MATERIAL_EXCHANGE_PRICE_MAX,
     compute_buy_price_from_member,
+    exchange_price_text,
     get_sell_price_override,
 )
 from ..utils.material_exchange_transactions import upsert_material_exchange_transaction
@@ -1223,7 +1224,7 @@ def _build_sell_paste_catalog(
         unit_price = ""
         enforce_available_qty = False
         if accepted_item:
-            unit_price = format(Decimal(accepted_item["buy_price_from_member"]), ".2f")
+            unit_price = exchange_price_text(accepted_item["buy_price_from_member"])
             if selected_available_qty <= 0 and available_qty > 0:
                 reason = "not_on_character"
         else:
@@ -1311,7 +1312,7 @@ def _build_resolved_sell_paste_item(
     unit_price = ""
     enforce_available_qty = False
     if accepted_item:
-        unit_price = format(Decimal(accepted_item["buy_price_from_member"]), ".2f")
+        unit_price = exchange_price_text(accepted_item["buy_price_from_member"])
         if scope_missing:
             reason = "contract_only"
         elif selected_available_qty <= 0 and total_available_qty > 0:
@@ -2403,7 +2404,17 @@ def material_exchange_buy(request, tokens):
                     continue
 
                 unit_price = stock_item.sell_price_to_member
+                if unit_price <= 0 or unit_price > MATERIAL_EXCHANGE_PRICE_MAX:
+                    errors.append(
+                        _(f"{stock_item.type_name} has no valid market price.")
+                    )
+                    continue
                 total_price = unit_price * qty
+                if total_price > MATERIAL_EXCHANGE_PRICE_MAX:
+                    errors.append(
+                        _(f"{stock_item.type_name} has a line total that is too large.")
+                    )
+                    continue
                 total_cost += total_price
 
                 items_to_create.append(
@@ -2431,6 +2442,17 @@ def material_exchange_buy(request, tokens):
                 return redirect("indy_hub:material_exchange_buy")
 
             if items_to_create:
+                rounded_total_cost = total_cost.quantize(
+                    Decimal("1"), rounding=ROUND_CEILING
+                )
+                if rounded_total_cost > MATERIAL_EXCHANGE_ORDER_TOTAL_MAX:
+                    messages.error(
+                        request,
+                        _(
+                            "The order total is too large. Split these items into smaller orders."
+                        ),
+                    )
+                    return redirect("indy_hub:material_exchange_buy")
                 # Get order reference from client (generated in JavaScript)
                 client_order_ref = request.POST.get("order_reference", "").strip()
 
@@ -2448,9 +2470,6 @@ def material_exchange_buy(request, tokens):
                         order=order, **item_data
                     )
 
-                rounded_total_cost = total_cost.quantize(
-                    Decimal("1"), rounding=ROUND_CEILING
-                )
                 order.rounded_total_price = rounded_total_cost
                 order.save(update_fields=["rounded_total_price", "updated_at"])
 
@@ -3083,9 +3102,8 @@ def material_exchange_transactions(request):
             tx.order_items = [tx]
 
         tx.order_item_count = len(tx.order_items)
-        tx.order_total_price = sum(
-            (item.total_price for item in tx.order_items),
-            Decimal("0"),
+        tx.order_total_price = (
+            order.total_price if tx.has_linked_order else tx.total_price
         )
 
     # Aggregates for current month

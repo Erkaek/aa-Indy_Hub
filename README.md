@@ -5,7 +5,7 @@ Indy Hub is an industry and Material Exchange application for
 alliances manage blueprints, industry jobs, copy requests, production projects,
 and internal material trading.
 
-Version `1.19.0` requires Python 3.12+, django-esi 10.2+ and django-eveonline-sde 2.
+Version `1.19.0` requires Python 3.12+, Django 5.2.20+, django-esi 10.2+ and django-eveonline-sde 2.
 See the [changelog](CHANGELOG.md#1190---2026-12-15) for changes since `1.18.3`
 and the [upgrade notes](docs/UPGRADE_NOTES.md) before updating an existing installation.
 
@@ -30,6 +30,7 @@ For the complete list of changes in each release, see
 
 - Alliance Auth 5
 - Python 3.12 or newer (tested on 3.12, 3.13 and 3.14)
+- `Django>=5.2.20,<6`
 - `django-esi>=10.2,<11`
 - Celery workers with a prefork consumer for Indy Hub, and Celery Beat
 - A shared Django cache, normally Redis

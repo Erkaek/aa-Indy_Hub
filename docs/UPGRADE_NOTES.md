@@ -4,10 +4,16 @@ Follow the procedure for your installed version below.
 
 ## Upgrading from 1.18.3 to 1.19.0
 
-Requires Alliance Auth 5, Python 3.12+, django-esi 10.2+ and django-eveonline-sde 2.
+Requires Alliance Auth 5, Python 3.12+, Django 5.2.20 or newer in the 5.2 series,
+django-esi 10.2+ and django-eveonline-sde 2.
 The install command below updates Python dependencies.
 
 1. Back up the Alliance Auth database and stop Celery Beat and workers.
+   Pause Material Exchange submissions during the upgrade. Migration
+   `0120_material_exchange_price_precision` widens the unit and line prices on
+   buy orders, sell orders and transactions to six decimal places. Allow time
+   for table alterations on large installations. Existing amounts are preserved.
+   Reversing this migration can round new amounts, so keep the backup.
 
 1. Activate the Alliance Auth virtual environment and open the directory
    containing `manage.py`.

@@ -443,6 +443,10 @@ class ProductionProjectImportTests(TestCase):
                 return_value={"characters": [], "items": {}, "summary": {}},
             ),
             patch(
+                "indy_hub.services.production_projects.get_project_structure_planner_signature",
+                return_value="fixture-registry",
+            ) as mock_signature,
+            patch(
                 "indy_hub.services.production_projects.build_craft_structure_planner",
                 return_value={},
             ) as mock_structure_planner,
@@ -457,6 +461,8 @@ class ProductionProjectImportTests(TestCase):
         ):
             payload = build_project_workspace_payload(project)
 
+        mock_signature.assert_called_once_with(project.user)
+        self.assertIs(mock_structure_planner.call_args.kwargs["user"], project.user)
         mock_inventory.assert_called_once()
         self.assertSetEqual(
             set(mock_inventory.call_args.kwargs["blueprint_type_ids"]),

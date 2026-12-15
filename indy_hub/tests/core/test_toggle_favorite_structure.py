@@ -86,6 +86,18 @@ class ToggleFavoriteStructureTests(TestCase):
             ).exists()
         )
 
+    def test_only_owner_can_favorite_a_personal_structure(self):
+        self.structure.visibility_scope = IndustryStructure.VisibilityScope.PERSONAL
+        self.structure.owner_user = _make_user("owner")
+        self.structure.save()
+        with self.assertRaises(Http404):
+            self._post({"structure_id": self.structure.pk})
+        self.assertFalse(UserFavoriteStructure.objects.exists())
+        self.user = self.structure.owner_user
+        self.assertEqual(
+            self._post({"structure_id": self.structure.pk}).status_code, 200
+        )
+
     def test_toggle_is_per_user(self):
         other_user = _make_user("otheruser")
         UserFavoriteStructure.objects.create(user=other_user, structure=self.structure)

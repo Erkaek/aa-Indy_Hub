@@ -2,6 +2,7 @@
 {% load i18n %}
 {% load static %}
 {% load humanize %}
+{% load material_exchange %}
 
 {% block page_title %}{% trans "Transaction History" %}{% endblock page_title %}
 
@@ -191,7 +192,7 @@
                                     {% for item in tx.order_items %}
                                     <li>
                                         <span class="me-tx-breakdown__name">{{ item.type_name }}</span>
-                                        <span class="me-tx-breakdown__meta">{{ item.quantity|intcomma }} × {{ item.unit_price|floatformat:2|intcomma }} ISK</span>
+                                        <span class="me-tx-breakdown__meta">{{ item.quantity|intcomma }} × {{ item.unit_price|exchange_price }} ISK</span>
                                     </li>
                                     {% endfor %}
                                 </ul>
@@ -210,7 +211,7 @@
                                     </div>
                                     <div class="me-tx-kpi me-tx-kpi--compact">
                                         <span class="me-tx-kpi__label">{% if tx.order_item_count > 1 %}{% trans "Avg unit" %}{% else %}{% trans "Unit price" %}{% endif %}</span>
-                                        <strong>{{ tx.unit_price|floatformat:2|intcomma }} ISK</strong>
+                                        <strong>{{ tx.unit_price|exchange_price }} ISK</strong>
                                     </div>
                                 </div>
                             </div>

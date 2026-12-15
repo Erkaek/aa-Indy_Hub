@@ -2631,11 +2631,11 @@ class MaterialExchangeSellOrderItem(models.Model):
 
     # Pricing snapshot at order creation
     unit_price = models.DecimalField(
-        max_digits=20,
-        decimal_places=2,
+        max_digits=24,
+        decimal_places=6,
         help_text=_("Price per unit corp pays to member (Jita Buy + markup)"),
     )
-    total_price = models.DecimalField(max_digits=20, decimal_places=2)
+    total_price = models.DecimalField(max_digits=24, decimal_places=6)
 
     # ESI contract validation
     esi_contract_id = models.BigIntegerField(
@@ -2877,11 +2877,11 @@ class MaterialExchangeBuyOrderItem(models.Model):
 
     # Pricing snapshot at order creation
     unit_price = models.DecimalField(
-        max_digits=20,
-        decimal_places=2,
+        max_digits=24,
+        decimal_places=6,
         help_text=_("Price per unit member pays to corp (Jita Sell + markup)"),
     )
-    total_price = models.DecimalField(max_digits=20, decimal_places=2)
+    total_price = models.DecimalField(max_digits=24, decimal_places=6)
 
     # Stock check at creation
     stock_available_at_creation = models.BigIntegerField(default=0)
@@ -2958,8 +2958,8 @@ class MaterialExchangeTransaction(models.Model):
     type_id = models.IntegerField()
     type_name = models.CharField(max_length=255)
     quantity = models.BigIntegerField()
-    unit_price = models.DecimalField(max_digits=20, decimal_places=2)
-    total_price = models.DecimalField(max_digits=20, decimal_places=2)
+    unit_price = models.DecimalField(max_digits=24, decimal_places=6)
+    total_price = models.DecimalField(max_digits=26, decimal_places=6)
 
     completed_at = models.DateTimeField(auto_now_add=True)
 
@@ -3850,6 +3850,15 @@ class IndustryStructure(models.Model):
             self.visibility_scope == self.VisibilityScope.PERSONAL
             and self.owner_user_id
         )
+
+    @classmethod
+    def visible_to(cls, user: User | None):
+        visible = models.Q(visibility_scope=cls.VisibilityScope.PUBLIC)
+        if getattr(user, "is_authenticated", False) and user.pk:
+            visible |= models.Q(
+                visibility_scope=cls.VisibilityScope.PERSONAL, owner_user_id=user.pk
+            )
+        return cls.objects.filter(visible)
 
     def is_visible_to(self, user: User | None) -> bool:
         if self.visibility_scope == self.VisibilityScope.PUBLIC:
