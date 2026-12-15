@@ -2609,7 +2609,7 @@ def craft_temp_project(request, temp_project_ref):
             user=request.user,
         ):
             payload = refresh_project_payload_industry_rules(
-                cached_payload, temp_state.get("workspace_state")
+                cached_payload, temp_state.get("workspace_state"), user=request.user
             )
             payload_loaded_from_cache = True
 
@@ -5984,16 +5984,7 @@ def _get_industry_structure_rows():
 
 
 def _get_visible_industry_structures_queryset(user: User | None):
-    queryset = IndustryStructure.objects.all()
-    if user and getattr(user, "is_authenticated", False):
-        return queryset.filter(
-            Q(visibility_scope=IndustryStructure.VisibilityScope.PUBLIC)
-            | Q(
-                visibility_scope=IndustryStructure.VisibilityScope.PERSONAL,
-                owner_user=user,
-            )
-        )
-    return queryset.filter(visibility_scope=IndustryStructure.VisibilityScope.PUBLIC)
+    return IndustryStructure.visible_to(user)
 
 
 def _get_visible_public_industry_structures_queryset():

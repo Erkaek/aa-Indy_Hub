@@ -1495,6 +1495,46 @@ class LegacySimulationUnificationTests(TestCase):
         self.assertEqual(row["name"], "After registry edit")
         self.assertEqual(payload["materials_tree"], original)
 
+    def test_cached_planner_rechecks_owner_without_replacing_saved_recipe(self):
+        other = get_user_model().objects.create_user(username="other-builder")
+        public = IndustryStructure.objects.create(name="Public facility")
+        personal = IndustryStructure.objects.create(
+            name="Personal facility",
+            personal_tag="Owner tax",
+            visibility_scope=IndustryStructure.VisibilityScope.PERSONAL,
+            owner_user=self.user,
+            structure_type_id=35825,
+            structure_type_name="Raitaru",
+        )
+        project = self._create_cached_merlin_project()
+        cached = project.workspace_state[PROJECT_WORKSPACE_PAYLOAD_CACHE_KEY]
+        self.assertIn("Personal facility [Owner tax]", str(cached["structure_planner"]))
+        self.assertNotEqual(
+            get_project_structure_planner_signature(self.user),
+            get_project_structure_planner_signature(other),
+        )
+        IndustryStructure.objects.filter(pk=personal.pk).update(owner_user=other)
+        project.workspace_state["structure"] = {
+            "assignments": [{"typeId": 603, "structureId": personal.pk}]
+        }
+        payload, _ = get_cached_project_workspace_payload(project)
+        planner = payload["structure_planner"]
+        self.assertEqual(
+            [row["structure_id"] for row in planner["structures"]], [public.pk]
+        )
+        self.assertNotIn("Personal facility", str(planner))
+        self.assertNotIn("Owner tax", str(planner))
+        self.assertEqual(payload["materials_tree"], cached["materials_tree"])
+        self.assertIn("Owner tax", str(cached["structure_planner"]))
+        before = get_project_structure_planner_signature(self.user)
+        IndustryStructure.objects.filter(pk=personal.pk).update(
+            manufacturing_tax_percent=7
+        )
+        IndustryStructureRig.objects.create(
+            structure=personal, slot_index=1, rig_type_id=37181
+        )
+        self.assertEqual(get_project_structure_planner_signature(self.user), before)
+
     def test_registry_fingerprint_covers_rig_and_index_changes_without_signals(self):
         structure = IndustryStructure.objects.create(
             name="Registry inputs",
@@ -1659,6 +1699,67 @@ class LegacySimulationUnificationTests(TestCase):
         repaired, _changed = get_cached_project_workspace_payload(project)
         self.assertEqual(repaired["structure_planner"]["invalid_structures"], [])
         self.assertEqual(project.workspace_state, saved_state)
+
+    def test_save_reopen_and_clear_stock_locations_and_fit_totals(self):
+        project = self._create_cached_merlin_project()
+        original = project.workspace_state[PROJECT_WORKSPACE_PAYLOAD_CACHE_KEY][
+            "materials_tree"
+        ]
+
+        def save(changes):
+            request = self._prepare_request(
+                self.factory.post(
+                    reverse(
+                        "indy_hub:save_production_project_workspace",
+                        args=[project.project_ref],
+                    ),
+                    data=json.dumps({"runs": 1, **changes}),
+                    content_type="application/json",
+                )
+            )
+            response = self._save_workspace_view(request, project.project_ref)
+            self.assertEqual(response.status_code, 200)
+            project.refresh_from_db()
+            payload, _ = get_cached_project_workspace_payload(project)
+            self.assertEqual(payload["materials_tree"], original)
+            for key in ("stockLocationFilters", "outputGroupRevenueOverrides"):
+                self.assertEqual(
+                    project.workspace_state[key], payload["workspace_state"][key]
+                )
+            return payload["workspace_state"]
+
+        state = save(
+            {
+                "stockLocationFilters": [
+                    " id:60008494 ",
+                    "id:60008494",
+                    "name:jita",
+                    None,
+                    {},
+                    "",
+                    "unknown",
+                ],
+                "outputGroupRevenueOverrides": {
+                    "output-group-1": "87654321.25",
+                    "output-group-2": "Infinity",
+                    "output-group-3": False,
+                    "output-group-4": -1,
+                    "output-group-5": "NaN",
+                    "output-group-6": True,
+                    "unknown": 123,
+                },
+            }
+        )
+        for saved in (state, save({"stockAllocations": {"603": 1}})):
+            self.assertEqual(
+                saved["stockLocationFilters"], ["id:60008494", "name:jita"]
+            )
+            self.assertEqual(
+                saved["outputGroupRevenueOverrides"], {"output-group-1": 87654321.25}
+            )
+        cleared = save({"stockLocationFilters": [], "outputGroupRevenueOverrides": {}})
+        self.assertEqual(cleared["stockLocationFilters"], [])
+        self.assertEqual(cleared["outputGroupRevenueOverrides"], {})
 
     def test_stock_and_decision_save_preserves_snapshot_after_sde_change(self):
         project = self._create_cached_merlin_project()

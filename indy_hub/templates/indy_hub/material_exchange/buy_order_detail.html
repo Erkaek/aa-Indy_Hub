@@ -2,6 +2,7 @@
 {% load i18n %}
 {% load static %}
 {% load humanize %}
+{% load material_exchange %}
 
 {% block page_title %}{% trans "Buy Order Details" %} - {{ order.order_reference }}{% endblock page_title %}
 
@@ -235,9 +236,9 @@
                                                 <strong>{{ item.type_name }}</strong>
                                             </td>
                                             <td class="text-end">{{ item.quantity|intcomma }}</td>
-                                            <td class="text-end">{{ item.unit_price|floatformat:2|intcomma }} ISK</td>
+                                            <td class="text-end">{{ item.unit_price|exchange_price }} ISK</td>
                                             <td class="text-end fw-bold text-info">
-                                                {{ item.total_price|floatformat:2|intcomma }} ISK
+                                                {{ item.total_price|exchange_price }} ISK
                                             </td>
                                             {% if order.status != 'draft' and order.status != 'awaiting_validation' %}
                                                 <td class="text-center">

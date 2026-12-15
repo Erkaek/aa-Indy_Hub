@@ -1068,6 +1068,12 @@ class MaterialExchangeSellPasteTests(TestCase):
         self.assertEqual(response.status_code, 200)
         return json.loads(response.content)["items"]["banidine"]["item"]
 
+    def test_resolve_paste_items_preserves_fractional_markup(self) -> None:
+        item = self._resolve_sparse_market_test_item(
+            jita_buy=Decimal("0.50"), jita_sell=Decimal("1")
+        )
+        self.assertEqual(item["unit_price"], "0.525")
+
     def test_resolve_paste_items_rejects_missing_buy_price(self) -> None:
         item = self._resolve_sparse_market_test_item(
             jita_buy=Decimal("0"),

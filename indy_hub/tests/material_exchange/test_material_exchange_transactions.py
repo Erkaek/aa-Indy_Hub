@@ -45,6 +45,33 @@ class MaterialExchangeTransactionRegressionTests(TestCase):
         self.admin.is_superuser = True
         self.admin.save(update_fields=["is_staff", "is_superuser"])
 
+    def test_buy_price_snapshot_and_transaction_preserve_six_decimals(self):
+        self.config.buy_markup_percent = Decimal("5.01")
+        stock = MaterialExchangeStock(
+            config=self.config,
+            type_id=34,
+            jita_buy_price=Decimal("0.51"),
+            jita_sell_price=Decimal("1.00"),
+        )
+        price = stock.sell_price_to_member
+        self.assertEqual(price, Decimal("0.535551"))
+        order = MaterialExchangeBuyOrder.objects.create(
+            config=self.config, buyer=self.buyer
+        )
+        MaterialExchangeBuyOrderItem.objects.create(
+            order=order,
+            type_id=34,
+            type_name="Tritanium",
+            quantity=2,
+            unit_price=price,
+            total_price=price * 2,
+        )
+        self.assertEqual(order.update_rounded_total_price(), Decimal("2"))
+        tx, _ = upsert_material_exchange_transaction(order)
+        tx.refresh_from_db()
+        self.assertEqual(tx.unit_price, price)
+        self.assertEqual(tx.total_price, Decimal("1.071102"))
+
     def test_complete_buy_order_aggregates_multi_item_transaction_once(self):
         MaterialExchangeStock.objects.create(
             config=self.config,

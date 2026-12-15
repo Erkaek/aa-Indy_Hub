@@ -2989,21 +2989,19 @@ function scheduleCraftStockAllocationCommit(typeId, quantity) {
     }
 
     CRAFT_BP.stockAllocationCommitScheduled = true;
-    window.setTimeout(() => {
-        const queuedCommits = Array.from(CRAFT_BP.stockAllocationCommitQueue.entries());
-        CRAFT_BP.stockAllocationCommitQueue.clear();
-        CRAFT_BP.stockAllocationCommitScheduled = false;
+    window.setTimeout(flushCraftStockAllocationCommits, 0);
+}
 
-        const changed = queuedCommits.reduce((hasChanged, [queuedTypeId, queuedQuantity]) => (
-            setCraftStockAllocation(queuedTypeId, queuedQuantity, { refresh: false, persist: false }) || hasChanged
-        ), false);
-
-        if (!changed) {
-            return;
-        }
-
+function flushCraftStockAllocationCommits() {
+    CRAFT_BP.stockAllocationCommitScheduled = false;
+    const queuedCommits = Array.from(CRAFT_BP.stockAllocationCommitQueue.entries());
+    CRAFT_BP.stockAllocationCommitQueue.clear();
+    const changed = queuedCommits.reduce((hasChanged, [queuedTypeId, queuedQuantity]) => (
+        setCraftStockAllocation(queuedTypeId, queuedQuantity, { refresh: false, persist: false }) || hasChanged
+    ), false);
+    if (changed) {
         scheduleCraftStockAllocationSurfaceRefresh();
-    }, 0);
+    }
 }
 
 function allocateCraftStockMaximum() {
@@ -3868,6 +3866,10 @@ window.CraftBP = {
     },
 
     collectSessionState: function() {
+        // A save can arrive before the deferred stock input batch runs.
+        if (CRAFT_BP.stockAllocationCommitScheduled) {
+            flushCraftStockAllocationCommits();
+        }
         return collectCraftPageSessionState();
     },
 

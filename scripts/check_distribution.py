@@ -130,6 +130,9 @@ def main(directory):
         requirements = [
             Requirement(value) for value in metadata.get_all("Requires-Dist")
         ]
+        (django,) = (req for req in requirements if req.name.lower() == "django")
+        assert django.marker is None and "5.2.19" not in django.specifier
+        assert "5.2.20" in django.specifier and "6.0" not in django.specifier
         discord = [
             req.name
             for req in requirements
@@ -137,7 +140,10 @@ def main(directory):
         ]
         assert "allianceauth-discordbot" in discord and "aadiscordbot" not in discord
         assert not any("temporary_prompt" in name for name in names)
-        assert any(name.endswith("/chartjs/4.6.1/chart.umd.min.js") for name in names)
+        chart = archive.read(
+            "indy_hub/static/indy_hub/libs/chartjs/4.6.1/chart.umd.min.js"
+        )
+        assert b"//# sourceMappingURL=" not in chart
         assert any(name.endswith("/chartjs/4.6.1/LICENSE.md") for name in names)
     with tarfile.open(sdist) as archive:
         names = archive.getnames()
@@ -155,7 +161,7 @@ def main(directory):
         assert not any("temporary_prompt" in name for name in names)
         assert not any("/docs/codex/" in name for name in names)
     print(
-        "PASS: Python floor, Discord extra, Chart.js/license, "
+        "PASS: Python and Django requirements, Discord extra, Chart.js/license, "
         "complete runtime wheel without tests; source tests/fixtures, "
         "installation guides and reproducible tools"
     )

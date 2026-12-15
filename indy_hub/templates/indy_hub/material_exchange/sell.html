@@ -59,12 +59,14 @@
         </div>
 </div>
 
+<script src="{% static 'indy_hub/js/material_exchange_prices.js' %}"></script>
 <script>
 window.initMaterialExchangeSellPage = function initMaterialExchangeSellPage(root, persistedState) {
     if (!root) {
         return;
     }
 
+    const { parsePrice, formatNumber, formatWholeISK } = window.IndyHubExchangePrices;
     window.__indyHubSellPageState = window.__indyHubSellPageState || {
         initToken: 0,
         activePollToken: 0,
@@ -122,7 +124,7 @@ window.initMaterialExchangeSellPage = function initMaterialExchangeSellPage(root
     const sellPasteResolveQueue = new Map();
     const sellPasteResolvePending = new Set();
     let sellPasteAcceptedSummaryItems = [];
-    let sellPasteAcceptedSummaryTotalCents = 0;
+    let sellPasteAcceptedSummaryTotal = 0n;
     let sellPasteResolveTimer = null;
     let sellPasteResolveToken = 0;
     const sellPasteResolveUrl = '{% url "indy_hub:material_exchange_sell_resolve_paste_items" %}';
@@ -294,20 +296,6 @@ window.initMaterialExchangeSellPage = function initMaterialExchangeSellPage(root
         }
         updateInvoice();
     });
-
-    function formatNumber(num) {
-        return new Intl.NumberFormat(window.getIndyHubLocale(), {
-            minimumFractionDigits: 2,
-            maximumFractionDigits: 2
-        }).format(num);
-    }
-
-    function formatWholeISK(num) {
-        return new Intl.NumberFormat(window.getIndyHubLocale(), {
-            minimumFractionDigits: 0,
-            maximumFractionDigits: 0
-        }).format(num);
-    }
 
     function collapseWhitespace(value) {
         return String(value || '').replace(/\s+/g, ' ').trim();
@@ -886,7 +874,7 @@ window.initMaterialExchangeSellPage = function initMaterialExchangeSellPage(root
         const collapsedText = collapseWhitespace(rawText);
         if (!collapsedText) {
             sellPasteAcceptedSummaryItems = [];
-            sellPasteAcceptedSummaryTotalCents = 0;
+            sellPasteAcceptedSummaryTotal = 0n;
             applyPasteQuantities({});
             if (sellPasteResults) {
                 sellPasteResults.classList.add('d-none');
@@ -926,7 +914,7 @@ window.initMaterialExchangeSellPage = function initMaterialExchangeSellPage(root
         }));
         const entriesNeedingDbResolution = [];
         const quantitiesByType = {};
-        let acceptedTotalCents = 0;
+        let acceptedTotal = 0n;
 
         parsed.entries.forEach(entry => {
             let catalogItem = sellPasteCatalog.get(entry.key);
@@ -989,15 +977,15 @@ window.initMaterialExchangeSellPage = function initMaterialExchangeSellPage(root
                 return;
             }
 
-            const unitPriceCents = toCents(catalogItem.unit_price);
-            const subtotalCents = unitPriceCents * entry.quantity;
-            acceptedTotalCents += subtotalCents;
+            const unitPrice = parsePrice(catalogItem.unit_price);
+            const subtotal = unitPrice * BigInt(entry.quantity);
+            acceptedTotal += subtotal;
             quantitiesByType[String(catalogItem.type_id)] = entry.quantity;
             acceptedItems.push({
                 label: catalogItem.type_name,
                 quantity: entry.quantity,
-                unitPrice: Number.parseFloat(catalogItem.unit_price || '0'),
-                subtotalCents,
+                unitPrice,
+                subtotal,
                 warning: enforceAvailableQty ? '' : sellPasteMessages.contractOnly
             });
         });
@@ -1008,10 +996,10 @@ window.initMaterialExchangeSellPage = function initMaterialExchangeSellPage(root
             name: item.label,
             qty: item.quantity,
             unitPrice: item.unitPrice,
-            subtotalCents: item.subtotalCents,
+            subtotal: item.subtotal,
             warning: item.warning || ''
         }));
-        sellPasteAcceptedSummaryTotalCents = acceptedTotalCents;
+        sellPasteAcceptedSummaryTotal = acceptedTotal;
 
         applyPasteQuantities(quantitiesByType);
 
@@ -1062,7 +1050,7 @@ window.initMaterialExchangeSellPage = function initMaterialExchangeSellPage(root
             unknownBadgeNode.textContent = unknownItems.length.toLocaleString(window.getIndyHubLocale());
         }
         if (acceptedValueNode) {
-            acceptedValueNode.textContent = formatWholeISK(Math.ceil(acceptedTotalCents / 100)) + ' ISK';
+            acceptedValueNode.textContent = formatWholeISK(acceptedTotal) + ' ISK';
         }
         if (sellPasteSubmitWrapper) {
             sellPasteSubmitWrapper.classList.toggle('d-none', acceptedItems.length === 0);
@@ -1088,7 +1076,7 @@ window.initMaterialExchangeSellPage = function initMaterialExchangeSellPage(root
                     </div>
                     ${item.warning ? `<div class="me-paste-line-meta text-info">${item.warning}</div>` : ''}
                 </div>
-                <div class="me-paste-line-value text-success">${formatNumber(item.subtotalCents / 100)} ISK</div>
+                <div class="me-paste-line-value text-success">${formatNumber(item.subtotal)} ISK</div>
             </article>
         `);
         renderPasteList('sellPasteRejectedList', null, rejectedItems, item => `
@@ -1145,14 +1133,6 @@ window.initMaterialExchangeSellPage = function initMaterialExchangeSellPage(root
         }
     }
 
-    function toCents(value) {
-        const numeric = Number.parseFloat(value);
-        if (!Number.isFinite(numeric)) {
-            return 0;
-        }
-        return Math.round(numeric * 100);
-    }
-
     function checkQuantityLimit(input) {
         const qty = parseInt(input.value) || 0;
         const max = parseInt(input.dataset.max);
@@ -1177,7 +1157,7 @@ window.initMaterialExchangeSellPage = function initMaterialExchangeSellPage(root
     function updateInvoice() {
         const selectedMode = sellInputModeField?.value || 'manual';
         const selectedItems = [];
-        let totalCents = 0;
+        let total = 0n;
 
         if (selectedMode === 'paste') {
             sellPasteAcceptedSummaryItems.forEach(item => {
@@ -1185,11 +1165,11 @@ window.initMaterialExchangeSellPage = function initMaterialExchangeSellPage(root
                     name: item.name,
                     qty: item.qty,
                     unitPrice: item.unitPrice,
-                    subtotal: item.subtotalCents / 100,
+                    subtotal: item.subtotal,
                     warning: item.warning
                 });
             });
-            totalCents = sellPasteAcceptedSummaryTotalCents;
+            total = sellPasteAcceptedSummaryTotal;
         } else {
             qtyInputs.forEach(input => {
                 const qty = parseInt(input.value) || 0;
@@ -1201,33 +1181,28 @@ window.initMaterialExchangeSellPage = function initMaterialExchangeSellPage(root
                 if (qty > 0) {
                     const typeId = input.dataset.typeId;
                     const typeName = row.dataset.typeName;
-                    const unitPrice = parseFloat(row.dataset.unitPrice);
+                    const unitPrice = parsePrice(row.dataset.unitPrice);
                     const max = parseInt(input.dataset.max);
 
                     // Use actual qty or max, whichever is lower for calculation
                     const effectiveQty = Math.min(qty, max);
-                    const unitPriceCents = toCents(row.dataset.unitPrice);
-                    const subtotalCents = unitPriceCents * effectiveQty;
-                    const subtotal = subtotalCents / 100;
+                    const subtotal = unitPrice * BigInt(effectiveQty);
 
                     selectedItems.push({
                         name: typeName,
                         qty: effectiveQty,
-                        unitPrice: unitPrice,
-                        subtotal: subtotal,
+                        unitPrice,
+                        subtotal,
                         warning: ''
                     });
 
-                    totalCents += subtotalCents;
+                    total += subtotal;
                     row.classList.add('selected');
                 } else {
                     row.classList.remove('selected');
                 }
             });
         }
-
-        // Match server-side `MaterialExchangeSellOrder.total_price`: ceil to whole ISK.
-        const total = Math.ceil(totalCents / 100);
 
         const emptyInvoice = query('#invoiceContent');
         const invoiceItems = query('#invoiceItems');

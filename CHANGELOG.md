@@ -31,7 +31,7 @@ Entries should stay short and grouped by meaningful outcomes. Each release shoul
 
 - Dependencies: require `django-esi>=10.2,<11` and `django-eveonline-sde>=2,<3` for the current ESI compatibility date and REST SDE loader. Resolve public static location names entirely from a local SDE snapshot, including unique orbit names, and qualify industrial rules against the exact installed REST release.
 
-- Platform and CI: require Python 3.12+, test CPython 3.12–3.14 with CharLink enabled, and validate the package dependency contract. Python 3.14 requires Django 5.2.8+. Test migrations/application behavior on disposable MySQL 8.4 and MariaDB 10.11, plus real prefork limits/routing and distribution contents.
+- Platform and CI: require Python 3.12+, test CPython 3.12–3.14 with CharLink enabled, and validate the package dependency contract. All supported Python versions require Django 5.2.20 or newer in the 5.2 series. Test migrations/application behavior on disposable MySQL 8.4 and MariaDB 10.11, plus real prefork limits/routing and distribution contents.
 
 - Alliance Auth administration: leave native user/group screens and permission labels under AA ownership.
 
@@ -53,6 +53,12 @@ Entries should stay short and grouped by meaningful outcomes. Each release shoul
 
 ### Fixed
 
+- Material Exchange keeps fractional prices through purchases, manual sales and paste imports in every language. Order totals round up once, after all lines are added. Migration `0120` preserves up to six decimals in order and transaction records.
+
+- Craft saves stock allocations, location filters and per-fit revenue changes even when they are the only edits. Reopening a project restores these settings.
+
+- The planner and favorites now respect the registry’s visibility rules for personal structures. Saved projects refresh their facility options without replacing their recipes.
+
 - Manual Material Exchange sales now deduct open reservations from the selected character's stock, including when two orders arrive together. Fully reserved items show zero available. Changing the number of rows no longer creates a draft sell order.
 
 - Paste imports retain accepted items from other pages and keep manually entered quantities separate.
@@ -61,7 +67,7 @@ Entries should stay short and grouped by meaningful outcomes. Each release shoul
 
 - Applying a structure category assignment now marks the table as edited so **Save table** retains category-only changes.
 
-- Updated the frontend lockfile to cross-spawn 7.1.2.
+- Fixed a missing Chart.js source map warning during `collectstatic` and updated the frontend lockfile to cross-spawn 7.1.2.
 
 - Maintenance: preserve native build isolation for third-party source packages in dependency checks while keeping Indy Hub's own build backend pinned.
 
