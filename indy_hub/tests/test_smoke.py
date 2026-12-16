@@ -5919,7 +5919,10 @@ class BlueprintCopyMyRequestsViewTests(TestCase):
         self.assertIn("open", statuses)
         self.assertIn("action_required", statuses)
         self.assertIn("awaiting_delivery", statuses)
-        self.assertIn("delivered", statuses)
+        self.assertNotIn("delivered", statuses)
+        self.assertEqual(
+            [row["type_id"] for row in response.context["history_requests"]], [14]
+        )
         self.assertContains(response, "data-chat-inline")
         self.assertContains(response, 'data-chat-target="bpChatInline-')
         self.assertNotContains(response, 'id="bpChatModal"', html=False)

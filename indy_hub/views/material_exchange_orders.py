@@ -422,11 +422,15 @@ def _build_contract_check_payload(
 
     if order_type == "sell":
         amount_label = "I will receive"
+        opposite_label = "I will pay"
     else:
         amount_label = "I will pay"
+        opposite_label = "I will receive"
 
     expected_amount = int(order.total_price)
     actual_amount = parse_isk_amount(fields.get(amount_label, ""))
+    opposite_value = fields.get(opposite_label, "")
+    opposite_ok = not opposite_value or parse_isk_amount(opposite_value) == 0
 
     actual_contract_type = fields.get("Contract Type", "")
     actual_description = fields.get("Description", "")
@@ -434,9 +438,15 @@ def _build_contract_check_payload(
     actual_location = fields.get("Location", "")
     expected_reference = order.order_reference or f"INDY-{order.id}"
     expected_amount_display = f"{expected_amount:,.0f} ISK"
-    actual_amount_display = (
-        f"{actual_amount:,.0f} ISK" if actual_amount is not None else ""
-    )
+    actual_amount_display = fields.get(amount_label, "")
+    if actual_amount is not None:
+        actual_amount_display = (
+            f"{actual_amount:,.2f} ISK"
+            if actual_amount % 1
+            else f"{actual_amount:,.0f} ISK"
+        )
+    if not opposite_ok:
+        actual_amount_display += f" ({opposite_label} {opposite_value})"
 
     checks = []
 
@@ -485,9 +495,12 @@ def _build_contract_check_payload(
     )
 
     normalized_recipient = normalize_text(recipient_name)
-    availability_ok = bool(
-        normalized_recipient
-    ) and normalized_recipient in normalize_text(actual_availability)
+    availability_ok = bool(normalized_recipient) and normalize_text(
+        actual_availability
+    ) in {
+        normalized_recipient,
+        f"private ({normalized_recipient})",
+    }
     checks.append(
         {
             "key": "availability",
@@ -514,12 +527,11 @@ def _build_contract_check_payload(
     normalized_locations = [
         normalize_text(name) for name in accepted_location_names if normalize_text(name)
     ]
-    if normalized_location and normalized_location not in normalized_locations:
+    if normalized_location and not normalized_locations:
         normalized_locations.append(normalized_location)
-    location_ok = bool(normalized_locations) and any(
+    location_ok = bool(actual_location_normalized) and any(
         actual_location_normalized == candidate
-        or candidate in actual_location_normalized
-        or actual_location_normalized in candidate
+        or actual_location_normalized.startswith(f"{candidate} - ")
         for candidate in normalized_locations
     )
     checks.append(
@@ -542,7 +554,7 @@ def _build_contract_check_payload(
         }
     )
 
-    amount_ok = actual_amount == expected_amount
+    amount_ok = actual_amount == expected_amount and opposite_ok
     checks.append(
         {
             "key": "amount",
@@ -581,8 +593,19 @@ def _build_contract_check_payload(
             }
         )
 
+    requested_items = fields.get("Items Required", "")
+    if requested_items:
+        item_detail_sections.append(
+            {
+                "key": "requested",
+                "label": _("Unexpected items required by the contract"),
+                "items": [requested_items],
+            }
+        )
     expected_items_copy = "\n".join(expected_items_summary)
-    items_ok = expected_items == actual_items and bool(expected_items)
+    items_ok = (
+        expected_items == actual_items and bool(expected_items) and not requested_items
+    )
     checks.append(
         {
             "key": "items",

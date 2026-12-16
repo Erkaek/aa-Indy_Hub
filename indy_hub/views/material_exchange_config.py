@@ -3,7 +3,6 @@
 # Standard Library
 import json
 import re
-from datetime import timedelta
 from decimal import Decimal, InvalidOperation
 
 # Django
@@ -27,10 +26,8 @@ from esi.views import sso_redirect
 from indy_hub.services.providers import esi_provider
 
 from .. import authorization
-from ..app_settings import ROLE_SNAPSHOT_STALE_HOURS
 from ..decorators import indy_hub_permission_required
 from ..models import (
-    CharacterRoles,
     MaterialExchangeAcceptedLocation,
     MaterialExchangeConfig,
     MaterialExchangeSettings,
@@ -40,6 +37,7 @@ from ..services.asset_cache import (
     get_corp_divisions_cached,
     resolve_structure_names,
 )
+from ..services.corporation_roles import fresh_role_snapshots, refresh_role_snapshot
 from ..services.esi_client import ESIUnmodifiedError
 from ..services.material_exchange_sync import enqueue_material_exchange_sync
 from ..utils.analytics import emit_view_analytics_event
@@ -714,244 +712,53 @@ def _material_exchange_get_structures(request, tokens, corp_id):
 
 
 def _find_director_character(user, corp_id):
-    """Find a character with DIRECTOR role in the given corporation.
-
-    Returns the character_id or None if not found.
-    """
+    """Select a current corporation member with a verified global Director role."""
     # Alliance Auth
-    from allianceauth.eveonline.models import EveCharacter
+    from allianceauth.authentication.models import CharacterOwnership
     from esi.models import Token
 
-    # AA Example App
-    from indy_hub.services.esi_client import shared_client
-
-    logger.warning(
-        "Looking for DIRECTOR character in corp %s for user %s", corp_id, user.username
-    )
-
-    # Get ALL character tokens for the user first
-    try:
-        all_tokens = (
-            Token.objects.filter(user=user)
-            .require_scopes([authorization.CORP_ROLES_SCOPE])
-            .require_valid()
-        )
-        all_tokens_list = list(all_tokens)
-        logger.warning(
-            "Found %s valid tokens for user %s: %s",
-            len(all_tokens_list),
-            user.username,
-            [t.character_id for t in all_tokens_list],
-        )
-    except Exception as exc:
-        logger.warning("Failed to get tokens for user %s: %s", user.username, exc)
-        return None
-
-    # Try tokens with the role-checking scope
-    try:
-        scoped_tokens = (
-            Token.objects.filter(user=user)
-            .require_scopes([authorization.CORP_ROLES_SCOPE])
-            .require_valid()
-        )
-        scoped_tokens_list = list(scoped_tokens)
-        logger.warning(
-            "Found %s tokens with role-checking scope for user %s: %s",
-            len(scoped_tokens_list),
-            user.username,
-            [t.character_id for t in scoped_tokens_list],
-        )
-    except Exception as exc:
-        logger.warning(
-            "Failed to filter tokens by scope for user %s: %s", user.username, exc
-        )
-        scoped_tokens_list = []
-
-    def _coerce_list(value: object) -> list[str]:
-        if isinstance(value, (list, tuple)):
-            return [str(item) for item in value if item]
-        return []
-
-    def _load_roles(character_id: int) -> list[str]:
-        snapshot = CharacterRoles.objects.filter(character_id=character_id).first()
-        snapshot_stale = bool(
-            snapshot
-            and (timezone.now() - snapshot.last_updated)
-            >= timedelta(hours=ROLE_SNAPSHOT_STALE_HOURS)
-        )
-        if snapshot and not snapshot_stale:
-            return [str(role).upper() for role in (snapshot.roles or []) if role]
-
-        force_refresh = snapshot is None
-        try:
-            payload = shared_client.fetch_character_corporation_roles(
-                character_id,
-                force_refresh=force_refresh,
-            )
-        except ESIUnmodifiedError:
-            if snapshot:
-                return [str(role).upper() for role in (snapshot.roles or []) if role]
-            return []
-        except Exception as exc:
-            logger.warning(
-                "Failed to fetch roles for character %s: %s",
-                character_id,
-                exc,
-            )
-            return []
-
-        if not isinstance(payload, dict):
-            logger.warning(
-                "Unexpected roles payload for character %s: %s",
-                character_id,
-                type(payload),
-            )
-            return []
-
-        role_payload = {
-            "roles": _coerce_list(payload.get("roles")),
-            "roles_at_hq": _coerce_list(payload.get("roles_at_hq")),
-            "roles_at_base": _coerce_list(payload.get("roles_at_base")),
-            "roles_at_other": _coerce_list(payload.get("roles_at_other")),
-        }
-        CharacterRoles.objects.update_or_create(
-            character_id=character_id,
-            defaults={
-                "owner_user": user,
-                "corporation_id": int(corp_id) if corp_id else None,
-                **role_payload,
-            },
-        )
-        return [str(role).upper() for role in role_payload["roles"] if role]
-
-    # Check scoped tokens first
-    for token in scoped_tokens_list:
-        try:
-            character_id = token.character_id
-            logger.warning(
-                "Checking character %s from scoped token",
-                character_id,
-            )
-
-            # Get the character from the database
-            try:
-                char = EveCharacter.objects.get(character_id=character_id)
-                char_corp_id = int(char.corporation_id) if char.corporation_id else None
-                logger.warning(
-                    "Character %s is in corp %s (looking for %s)",
-                    character_id,
-                    char_corp_id,
-                    corp_id,
-                )
-                if char_corp_id != int(corp_id):
-                    logger.warning(
-                        "Character %s is in corp %s, not %s - SKIPPING",
-                        character_id,
-                        char_corp_id,
-                        corp_id,
-                    )
-                    continue
-            except EveCharacter.DoesNotExist:
-                logger.warning(
-                    "Character %s not found in database",
-                    character_id,
-                )
-                continue
-
-            logger.warning(
-                "Checking DIRECTOR role for character %s in corp %s",
-                character_id,
-                corp_id,
-            )
-
-            corp_roles = _load_roles(character_id)
-            logger.warning("Character %s roles: %s", character_id, corp_roles)
-
-            if "DIRECTOR" in corp_roles:
-                logger.warning(
-                    "Found DIRECTOR character %s for corporation %s",
-                    character_id,
-                    corp_id,
-                )
-                return character_id
-            else:
-                logger.warning(
-                    "Character %s does NOT have Director role (has: %s)",
-                    character_id,
-                    corp_roles,
-                )
-        except Exception as exc:
-            logger.warning(
-                "Failed to check director role for character %s: %s",
-                getattr(token, "character_id", "?"),
-                exc,
-            )
-            continue
-
-    # If no scoped tokens worked, try ALL tokens (they might have the scope but not filtered correctly)
-    logger.warning(
-        "No DIRECTOR found in scoped tokens, trying all tokens for user %s",
-        user.username,
-    )
-
-    all_tokens = (
-        Token.objects.filter(user=user)
+    owned_ids = CharacterOwnership.objects.filter(
+        user=user, character__corporation_id=corp_id
+    ).values_list("character__character_id", flat=True)
+    tokens = (
+        Token.objects.filter(user=user, character_id__in=owned_ids)
         .require_scopes([authorization.CORP_ROLES_SCOPE])
         .require_valid()
+        .order_by("-created")
     )
-    for token in all_tokens:
+    verified = {
+        row.character_id: row
+        for row in fresh_role_snapshots(now=timezone.now()).filter(
+            owner_user=user, corporation_id=corp_id
+        )
+    }
+
+    def is_director(snapshot):
+        return snapshot is not None and any(
+            str(role).upper() == "DIRECTOR" for role in snapshot.roles
+        )
+
+    # Prefer verified candidates, then check each remaining character only once,
+    # even when several shared grants include the roles scope.
+    pending = {}
+    for token in tokens:
+        if token.character_id not in verified:
+            pending.setdefault(token.character_id, token)
+        elif is_director(verified[token.character_id]):
+            return token.character_id
+
+    for character_id, token in pending.items():
         try:
-            character_id = token.character_id
-            logger.warning(
-                "Checking character %s from all tokens",
-                character_id,
-            )
-
-            # Get the character from the database
-            try:
-                char = EveCharacter.objects.get(character_id=character_id)
-                char_corp_id = int(char.corporation_id) if char.corporation_id else None
-                if char_corp_id != int(corp_id):
-                    continue
-            except EveCharacter.DoesNotExist:
-                continue
-
-            logger.warning(
-                "Checking DIRECTOR role for character %s (second pass)",
-                character_id,
-            )
-
-            corp_roles = _load_roles(character_id)
-            logger.warning(
-                "Character %s roles (second pass): %s", character_id, corp_roles
-            )
-
-            if "DIRECTOR" in corp_roles:
-                logger.warning(
-                    "Found DIRECTOR character %s for corporation %s (second pass)",
-                    character_id,
-                    corp_id,
-                )
-                return character_id
-            else:
-                logger.warning(
-                    "Character %s does NOT have Director role in second pass (has: %s)",
-                    character_id,
-                    corp_roles,
-                )
+            snapshot = refresh_role_snapshot(token, corp_id)
+        except ESIUnmodifiedError:
+            continue
         except Exception as exc:
             logger.warning(
-                "Unexpected error checking character %s: %s",
-                getattr(token, "character_id", "?"),
-                exc,
+                "Failed to verify roles for character %s: %s", character_id, exc
             )
             continue
-
-    logger.warning(
-        "No DIRECTOR character found for user %s in corporation %s",
-        user.username,
-        corp_id,
-    )
+        if is_director(snapshot):
+            return character_id
     return None
 
 
@@ -1662,9 +1469,9 @@ def _handle_config_save(request, existing_config):
     corporation_id = request.POST.get("corporation_id")
     structure_id = request.POST.get("structure_id")
     hangar_division = request.POST.get("hangar_division")
-    sell_markup_percent = request.POST.get("sell_markup_percent", "0")
+    sell_markup_percent = request.POST.get("sell_markup_percent")
     sell_markup_base = request.POST.get("sell_markup_base", "buy")
-    buy_markup_percent = request.POST.get("buy_markup_percent", "5")
+    buy_markup_percent = request.POST.get("buy_markup_percent")
     buy_markup_base = request.POST.get("buy_markup_base", "buy")
     sell_price_overrides_text = request.POST.get("sell_price_overrides_text", "")
     accepted_locations_json = (
@@ -1758,11 +1565,21 @@ def _handle_config_save(request, existing_config):
     else:
         is_active = raw_is_active == "on"
 
-    def _parse_decimal(raw_value: str, fallback: str) -> Decimal:
+    def _parse_markup(raw_value: str | None, field_name: str, maximum: str) -> Decimal:
         normalized = (raw_value or "").strip().replace(",", ".")
         if not normalized:
-            normalized = fallback
-        return Decimal(normalized)
+            field = MaterialExchangeConfig._meta.get_field(field_name)
+            return Decimal(
+                str(getattr(existing_config, field_name, field.get_default()))
+            )
+        value = Decimal(normalized)
+        if (
+            not value.is_finite()
+            or not Decimal("-100") <= value <= Decimal(maximum)
+            or value != value.quantize(Decimal("0.01"))
+        ):
+            raise ValueError(_("Invalid markup percentage."))
+        return value
 
     # Validation
     try:
@@ -1772,8 +1589,12 @@ def _handle_config_save(request, existing_config):
             raise ValueError("At least one accepted location is required")
 
         corporation_id = int(corporation_id)
-        sell_markup_percent = _parse_decimal(sell_markup_percent, "0")
-        buy_markup_percent = _parse_decimal(buy_markup_percent, "5")
+        sell_markup_percent = _parse_markup(
+            sell_markup_percent, "sell_markup_percent", "100"
+        )
+        buy_markup_percent = _parse_markup(
+            buy_markup_percent, "buy_markup_percent", "999.99"
+        )
         if "sell_price_overrides_text" in request.POST or existing_config is None:
             sell_price_overrides = _parse_sell_price_overrides(
                 sell_price_overrides_text

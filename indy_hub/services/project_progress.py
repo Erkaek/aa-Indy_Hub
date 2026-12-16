@@ -15,6 +15,10 @@ from ..models import (
     ProductionProjectItem,
 )
 from ..utils.eve import get_blueprint_product_type_id
+from .production_projects import (
+    apply_project_output_quantities,
+    extract_workspace_final_output_quantity_overrides,
+)
 
 TRACKABLE_JOB_ACTIVITY_IDS = (
     IndustryActivityMixin.ACTIVITY_MANUFACTURING,
@@ -24,15 +28,69 @@ TRACKABLE_JOB_ACTIVITY_IDS = (
 IGNORED_JOB_STATUSES = {"cancelled", "reverted"}
 
 
-def _get_project_production_items(project) -> list[ProductionProjectItem]:
-    project_items = list(getattr(project, "items").all())
-    return [
-        item
-        for item in project_items
-        if item.is_selected
-        and item.is_craftable
-        and item.inclusion_mode == ProductionProjectItem.InclusionMode.PRODUCE
-    ]
+def get_project_plan_items(project) -> list[ProductionProjectItem]:
+    """Project saved Craft quantities and decisions without mutating prefetched rows."""
+    mode = ProductionProjectItem.InclusionMode
+    selected = sorted(
+        (
+            item
+            for item in project.items.all()
+            if item.is_selected and item.inclusion_mode != mode.SKIP
+        ),
+        key=lambda item: (item.category_order, item.id),
+    )
+    state = project.workspace_state if isinstance(project.workspace_state, dict) else {}
+    try:
+        runs = max(1, int(state.get("runs") or 1))
+    except (TypeError, ValueError):
+        runs = 1
+    items, _ = apply_project_output_quantities(
+        project,
+        selected,
+        saved_runs=runs,
+        target_runs=runs,
+        final_quantity_overrides=extract_workspace_final_output_quantity_overrides(
+            state
+        ),
+    )
+
+    # The browser restores buyTypeIds, falling back to legacy item decisions.
+    raw_buys = state.get("buyTypeIds")
+    buys = {str(value) for value in raw_buys} if isinstance(raw_buys, list) else set()
+    raw_items = state.get("items")
+    decisions = {
+        str(row.get("type_id") or row.get("typeId")): row
+        for row in (raw_items if isinstance(raw_items, list) else [])
+        if isinstance(row, dict) and row.get("mode") in ("buy", "prod")
+    }
+    if not buys:
+        buys = {key for key, row in decisions.items() if row["mode"] == "buy"}
+
+    # A type shared by several fits draws from one allocation. Older snapshots
+    # only recorded the requested allocation, before available-stock clamping.
+    allocations = state.get("stockAllocations")
+    stock = {}
+    if isinstance(allocations, dict):
+        for key, value in allocations.items():
+            try:
+                applied = decisions.get(str(key), {}).get("stock_applied", value)
+                stock[str(key)] = max(0, min(int(value), int(applied)))
+            except (TypeError, ValueError, OverflowError):
+                continue
+    for item in items:
+        item.production_target = item.quantity_requested
+        if not item.is_craftable or not (buys or decisions or stock):
+            continue
+        product = str(_get_project_item_product_type_id(item))
+        if product in buys:
+            item.inclusion_mode = mode.BUY
+        elif decisions.get(product, {}).get("mode") == "prod":
+            item.inclusion_mode = mode.PRODUCE
+        if item.inclusion_mode == mode.PRODUCE and stock.get(product):
+            covered = min(stock[product], item.quantity_requested)
+            stock[product] -= covered
+            item.production_target -= covered
+    return items
 
 
 def _get_project_item_product_type_id(project_item: ProductionProjectItem) -> int:
@@ -213,10 +271,21 @@ def _get_project_job_candidates(
 
 
 def normalize_project_progress(
-    project, progress_data: dict | None
+    project,
+    progress_data: dict | None,
+    *,
+    plan_items: list[ProductionProjectItem] | None = None,
 ) -> dict[str, object]:
     raw_progress = progress_data if isinstance(progress_data, dict) else {}
-    production_items = _get_project_production_items(project)
+    if plan_items is None:
+        plan_items = get_project_plan_items(project)
+    production_items = [
+        item
+        for item in plan_items
+        if item.is_craftable
+        and item.inclusion_mode == ProductionProjectItem.InclusionMode.PRODUCE
+        and item.production_target > 0
+    ]
     jobs_by_product_type_id = _get_project_job_candidates(
         project,
         {
@@ -245,7 +314,7 @@ def normalize_project_progress(
     normalized_job_links: dict[str, list[str]] = {}
     for project_item in production_items:
         item_id = str(project_item.id)
-        quantity_requested = max(0, int(project_item.quantity_requested or 0))
+        quantity_requested = project_item.production_target
         product_type_id = _get_project_item_product_type_id(project_item)
         candidate_jobs = jobs_by_product_type_id.get(product_type_id, [])
         valid_job_ids = {str(job["job_id"]) for job in candidate_jobs}
@@ -373,6 +442,7 @@ def update_project_summary_progress(
     linked_job_ids_by_item: dict[str, list[str]] | None = None,
 ) -> dict[str, object]:
     next_summary = dict(summary or {})
+    plan_items = get_project_plan_items(project)
     normalized = normalize_project_progress(
         project,
         {
@@ -380,7 +450,23 @@ def update_project_summary_progress(
             "completed_ids": list(completed_ids or []),
             "linked_job_ids_by_item": dict(linked_job_ids_by_item or {}),
         },
+        plan_items=plan_items,
     )
+    # A progress form omits outputs currently purchased or covered by stock.
+    # Preserve their previous links and statuses, never new input for hidden IDs.
+    visible = {item["id"] for item in normalized["items"]}
+    hidden = {str(item.id) for item in plan_items if item.is_craftable} - visible
+    previous = next_summary.get("item_progress") or {}
+    if hidden and isinstance(previous, dict):
+        for field in ("completed_ids", "in_progress_ids"):
+            normalized[field].extend(
+                str(pk) for pk in previous.get(field, []) if str(pk) in hidden
+            )
+        old_links = previous.get("linked_job_ids_by_item")
+        if isinstance(old_links, dict):
+            normalized["linked_job_ids_by_item"].update(
+                {key: ids for key, ids in old_links.items() if key in hidden}
+            )
     next_summary["item_progress"] = {
         "in_progress_ids": normalized["in_progress_ids"],
         "completed_ids": normalized["completed_ids"],

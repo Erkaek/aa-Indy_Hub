@@ -129,6 +129,56 @@ class GlobalQualificationTests(TestCase):
     def check(self, **kwargs):
         return service.check_installed_industry_rules(archive=self.path, **kwargs)
 
+    def test_station_download_failure_does_not_block_industry_or_erase_evidence(self):
+        def copy_archive(build, target):
+            self.assertEqual(build, 456)
+            content = self.path.read_bytes()
+            target.write_bytes(content)
+            return hashlib.sha256(content).hexdigest()
+
+        with (
+            patch(
+                "indy_hub.services.static_locations.sync_static_location_names",
+                side_effect=[requests.Timeout("stations offline"), None],
+            ) as locations,
+            patch.object(
+                service, "_download_archive", side_effect=copy_archive
+            ) as download,
+        ):
+            with self.assertLogs(service.logger, level="WARNING") as logs:
+                result = service.check_installed_industry_rules()
+            self.assertIn("stations offline", " ".join(logs.output))
+            self.assertEqual(result["builds"]["456"], "compatible_qualified")
+            saved = IndustryDataQualification.objects.get()
+            self.assertEqual(saved.status, "compatible_qualified")
+            self.assertTrue(saved.evidence_hash)
+            self.assertIsNone(saved.next_check_at)
+            service.check_installed_industry_rules()
+            self.assertEqual(locations.call_count, 2)
+            download.assert_called_once()
+            self.assertEqual(
+                IndustryDataQualification.objects.get().evidence_hash,
+                saved.evidence_hash,
+            )
+
+    def test_location_error_does_not_hide_industry_retry_deadline(self):
+        with (
+            patch(
+                "indy_hub.services.static_locations.sync_static_location_names",
+                side_effect=rules.IndustryRulesError("bad station data"),
+            ),
+            patch.object(
+                service,
+                "_download_archive",
+                side_effect=requests.Timeout("dogma offline"),
+            ),
+        ):
+            result = service.check_installed_industry_rules()
+        self.assertEqual(result["builds"]["456"], "error")
+        saved = IndustryDataQualification.objects.get()
+        self.assertEqual(saved.reason, "dogma offline")
+        self.assertGreater(saved.next_check_at, timezone.now())
+
     def test_same_content_new_build_persists_and_invalidates_warm_caches(self):
         with patch.object(service.requests, "get") as http:
             self.assertEqual(

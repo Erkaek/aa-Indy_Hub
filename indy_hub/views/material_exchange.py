@@ -14,8 +14,8 @@ from django.contrib.auth.models import Permission
 from django.core.cache import cache
 from django.core.paginator import Paginator
 from django.db import connection, transaction
-from django.db.models import Count, Q, Sum
-from django.db.models.functions import Coalesce, TruncMonth
+from django.db.models import Case, Count, Q, Sum, When
+from django.db.models.functions import Ceil, Coalesce, TruncMonth
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.template.loader import render_to_string
@@ -3041,6 +3041,15 @@ def _complete_buy_order(order, *, delivered_by=None, delivery_method=None):
                 continue
 
 
+def _transaction_volume(kind):
+    """Sum the amount charged once per order, preserving unlinked history."""
+    amount = Case(
+        When(**{f"{kind}_order__isnull": True}, then="total_price"),
+        default=Coalesce(f"{kind}_order__rounded_total_price", Ceil("total_price")),
+    )
+    return Sum(amount, filter=Q(transaction_type=kind), default=0)
+
+
 @login_required
 @indy_hub_permission_required("can_manage_material_hub")
 def material_exchange_transactions(request):
@@ -3111,12 +3120,8 @@ def material_exchange_transactions(request):
     month_start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
 
     month_stats = config.transactions.filter(completed_at__gte=month_start).aggregate(
-        total_sell_volume=Sum(
-            "total_price", filter=Q(transaction_type="sell"), default=0
-        ),
-        total_buy_volume=Sum(
-            "total_price", filter=Q(transaction_type="buy"), default=0
-        ),
+        total_sell_volume=_transaction_volume("sell"),
+        total_buy_volume=_transaction_volume("buy"),
         sell_count=Count("id", filter=Q(transaction_type="sell")),
         buy_count=Count("id", filter=Q(transaction_type="buy")),
     )
@@ -3203,12 +3208,8 @@ def material_exchange_stats_history(request):
         filtered_transactions.annotate(month=TruncMonth("completed_at"))
         .values("month")
         .annotate(
-            total_sell_volume=Sum(
-                "total_price", filter=Q(transaction_type="sell"), default=0
-            ),
-            total_buy_volume=Sum(
-                "total_price", filter=Q(transaction_type="buy"), default=0
-            ),
+            total_sell_volume=_transaction_volume("sell"),
+            total_buy_volume=_transaction_volume("buy"),
             sell_orders=Count("id", filter=Q(transaction_type="sell")),
             buy_orders=Count("id", filter=Q(transaction_type="buy")),
         )
@@ -3245,10 +3246,8 @@ def material_exchange_stats_history(request):
     user_stats = (
         filtered_transactions.values("user__username")
         .annotate(
-            buy_volume=Sum("total_price", filter=Q(transaction_type="buy"), default=0),
-            sell_volume=Sum(
-                "total_price", filter=Q(transaction_type="sell"), default=0
-            ),
+            buy_volume=_transaction_volume("buy"),
+            sell_volume=_transaction_volume("sell"),
             buy_orders=Count("id", filter=Q(transaction_type="buy")),
             sell_orders=Count("id", filter=Q(transaction_type="sell")),
         )

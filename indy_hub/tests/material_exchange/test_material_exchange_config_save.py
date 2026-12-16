@@ -1,5 +1,6 @@
 # Standard Library
 import json
+from decimal import Decimal
 from unittest.mock import patch
 
 # Django
@@ -65,6 +66,40 @@ class MaterialExchangeConfigSaveCheckboxTests(TestCase):
         self.assertEqual(response.status_code, 302)
         self.config.refresh_from_db()
         self.assertFalse(self.config.notify_admins_on_sell_anomaly)
+
+    def test_missing_or_empty_markup_does_not_reset_saved_prices(self):
+        self.config.sell_markup_percent = Decimal("-2.50")
+        self.config.buy_markup_percent = Decimal("5.25")
+        self.config.save()
+        post_data = self._base_post_data()
+        post_data["sell_markup_percent"] = ""
+        del post_data["buy_markup_percent"]
+        response = _handle_config_save(self._build_request(post_data), self.config)
+        self.assertEqual(response.status_code, 302)
+        self.config.refresh_from_db()
+        self.assertEqual(self.config.sell_markup_percent, Decimal("-2.50"))
+        self.assertEqual(self.config.buy_markup_percent, Decimal("5.25"))
+
+    def test_explicit_zero_and_decimal_comma_are_applied(self):
+        post_data = self._base_post_data()
+        post_data.update(sell_markup_percent="-2,50", buy_markup_percent="0")
+        _handle_config_save(self._build_request(post_data), self.config)
+        self.config.refresh_from_db()
+        self.assertEqual(self.config.sell_markup_percent, Decimal("-2.50"))
+        self.assertEqual(self.config.buy_markup_percent, Decimal("0"))
+
+    def test_unstorable_margin_is_rejected_before_any_write(self):
+        for value in ("NaN", "1000", "1.005"):
+            with self.subTest(value=value):
+                post_data = self._base_post_data()
+                post_data.update(sell_markup_percent="-1", buy_markup_percent=value)
+                response = _handle_config_save(
+                    self._build_request(post_data), self.config
+                )
+                self.assertEqual(response.status_code, 302)
+                self.config.refresh_from_db()
+                self.assertEqual(self.config.sell_markup_percent, Decimal("0"))
+                self.assertEqual(self.config.buy_markup_percent, Decimal("5"))
 
     def test_unchecked_enforce_bounds_checkbox_is_saved_false(self):
         post_data = self._base_post_data()

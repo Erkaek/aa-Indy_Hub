@@ -43,18 +43,17 @@ from ..app_settings import (
     INDUSTRY_JOBS_BULK_WINDOW_MINUTES,
     INDUSTRY_JOBS_TASK_MAX_RETRIES,
     MANUAL_REFRESH_COOLDOWN_SECONDS,
-    ROLE_SNAPSHOT_STALE_HOURS,
     SKILL_SNAPSHOT_STALE_HOURS,
 )
 from ..models import (
     Blueprint,
-    CharacterRoles,
     CharacterSettings,
     CorporationSharingSetting,
     IndustryJob,
     IndustrySkillSnapshot,
 )
 from ..services.asset_cache import resolve_structure_names
+from ..services.corporation_roles import fresh_role_snapshots, refresh_role_snapshot
 from ..services.esi_client import (
     ESIClientError,
     ESIForbiddenError,
@@ -74,10 +73,8 @@ from ..services.industry_task_helpers import (
     build_skill_level_map,
     coerce_mapping,
     coerce_online_datetime,
-    extract_role_payload,
     fetch_corptools_activity_rows,
     is_deadlock_error,
-    normalized_roles,
     roles_from_snapshot,
 )
 from ..services.location_population import populate_location_names
@@ -263,9 +260,6 @@ REQUIRED_CORPORATION_ROLES = {"DIRECTOR", "FACTORY_MANAGER"}
 _SKILLS_OPERATION_UNAVAILABLE = False
 
 
-_normalized_roles = normalized_roles
-
-
 _coerce_mapping = coerce_mapping
 
 
@@ -297,39 +291,40 @@ def _fetch_character_skill_levels_with_token(
     return _build_skill_level_map(skills)
 
 
-_extract_role_payload = extract_role_payload
-
-
 _roles_from_snapshot = roles_from_snapshot
 
 
 def get_character_corporation_roles(character_id: int) -> set[str]:
-    table_empty = not CharacterRoles.objects.exists()
     ownership = (
         CharacterOwnership.objects.filter(character__character_id=character_id)
-        .select_related("character", "user")
+        .select_related("character")
         .first()
     )
-    if not ownership:
+    if not ownership or not ownership.character.corporation_id:
         return set()
-    snapshot = CharacterRoles.objects.filter(
-        character_id=character_id,
-        owner_user=ownership.user,
-        corporation_id=ownership.character.corporation_id,
-    ).first()
-    now = timezone.now()
-    snapshot_stale = bool(
-        snapshot
-        and (now - snapshot.last_updated) >= timedelta(hours=ROLE_SNAPSHOT_STALE_HOURS)
-    )
-    if snapshot and not snapshot_stale:
-        roles = _roles_from_snapshot(snapshot)
-        return roles
-    try:
-        payload = shared_client.fetch_character_corporation_roles(
-            int(character_id),
-            force_refresh=table_empty or snapshot is None,
+    corporation_id = ownership.character.corporation_id
+    snapshot = (
+        fresh_role_snapshots(now=timezone.now())
+        .filter(
+            character_id=character_id,
+            owner_user_id=ownership.user_id,
+            corporation_id=corporation_id,
         )
+        .first()
+    )
+    if snapshot:
+        return _roles_from_snapshot(snapshot)
+    try:
+        token = (
+            Token.objects.filter(user_id=ownership.user_id, character_id=character_id)
+            .require_scopes([CORP_ROLES_SCOPE])
+            .require_valid()
+            .order_by("-created")
+            .first()
+        )
+        if token is None:
+            return set()
+        snapshot = refresh_role_snapshot(token, corporation_id)
     except ESIUnmodifiedError:
         return set()
     except (ESIErrorLimitException, ESIBucketLimitException):
@@ -343,37 +338,7 @@ def get_character_corporation_roles(character_id: int) -> set[str]:
         )
         return set()  # Return empty set on error instead of crashing
 
-    if not isinstance(payload, dict):
-        logger.debug(
-            "Unexpected corporation roles payload type for character %s: %s",
-            character_id,
-            type(payload),
-        )
-        return set()
-
-    role_payload = _extract_role_payload(payload)
-    ownership = (
-        CharacterOwnership.objects.filter(character__character_id=character_id)
-        .select_related("character", "user")
-        .first()
-    )
-    if ownership:
-        update_or_create_with_mysql_retry(
-            CharacterRoles,
-            lookup={"character_id": character_id},
-            defaults={
-                "owner_user": ownership.user,
-                "corporation_id": getattr(ownership.character, "corporation_id", None),
-                **role_payload,
-            },
-            logger=logger,
-        )
-
-    collected: set[str] = set()
-    for key in ("roles", "roles_at_hq", "roles_at_base", "roles_at_other"):
-        collected.update(_normalized_roles(payload.get(key)))
-
-    return collected
+    return _roles_from_snapshot(snapshot) if snapshot else set()
 
 
 def _collect_corporation_contexts(
@@ -394,13 +359,11 @@ def _collect_corporation_contexts(
         and getattr(ownership.character, "character_id", None)
     ]
 
-    fresh_roles_cutoff = timezone.now() - timedelta(hours=ROLE_SNAPSHOT_STALE_HOURS)
     eligible_snapshot_roles_by_corp: dict[int, set[int]] = {}
     ineligible_snapshot_roles_by_corp: dict[int, set[int]] = {}
     if owned_character_ids:
-        for snapshot in CharacterRoles.objects.filter(
+        for snapshot in fresh_role_snapshots(now=timezone.now()).filter(
             character_id__in=owned_character_ids,
-            last_updated__gte=fresh_roles_cutoff,
             owner_user=user,
         ):
             snapshot_corp_id = getattr(snapshot, "corporation_id", None)

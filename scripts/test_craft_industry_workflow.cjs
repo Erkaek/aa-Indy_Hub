@@ -127,23 +127,89 @@ async function main() {
         await page.locator('#saveSimulationBtn').click();
         await page.waitForFunction(() => !document.getElementById('saveSimulationBtn').disabled);
     }
+    function assertSavedDemand(result) {
+        const saved = workspaceSaves.at(-1);
+        assert.equal(saved.total_prod_items, Object.keys(result.cycles).length, 'Saved production lines must match the active cycles');
+        assert.equal(saved.total_buy_items, Object.keys(result.items).length, 'Saved purchase lines must exclude inactive branches');
+        assert.equal(saved.total_items, saved.total_prod_items + saved.total_buy_items);
+    }
     async function verifyWorkspaceEdits(project) {
         const url = `${manifest.base_url}/indy_hub/craft/project/${project.ref}/`;
         const stockRow = '.craft-stock-allocation-input[data-type-id="29992"]';
-        async function reopen() {
+        async function reopen(tab = 'stock') {
+            const before = workspaceSaves.length;
             await page.goto(url, { waitUntil: 'networkidle' });
             await waitReady();
-            await page.locator('#stock-tab-btn').click();
+            await page.locator(`#${tab}-tab-btn`).click();
             await waitReady();
+            assert.equal(workspaceSaves.length, before, 'Opening a saved project must not write it');
+            assert.equal(await page.evaluate(() => CraftBPProjectWorkspace.hasUnsavedChanges()), false);
         }
-        async function saveAndReopen() {
+        async function saveAndReopen(tab, label = 'The edit') {
             const before = workspaceSaves.length;
+            await page.waitForFunction(() => CraftBPProjectWorkspace.hasUnsavedChanges(), null, { timeout: 5000 });
             await save();
-            assert.equal(workspaceSaves.length, before + 1, 'The edit alone must send one workspace save');
-            await page.evaluate(() => sessionStorage.clear());
+            assert.equal(workspaceSaves.length, before + 1, `${label} alone must send one workspace save`);
+            // Neither the transient workspace nor local ME/TE preferences
+            // should be able to mask a missing server-side save.
+            await page.evaluate(() => { sessionStorage.clear(); localStorage.clear(); });
             await page.goto('about:blank');
-            await reopen();
+            await reopen(tab);
         }
+        async function enterNumber(input, value) {
+            await input.click();
+            await input.press('Control+a');
+            await input.pressSequentially(String(value));
+            await input.press('Tab');
+        }
+        await reopen('buy');
+        const price = page.locator('.real-price[data-type-id="30024"]');
+        await enterNumber(price, 876.54);
+        await saveAndReopen('buy', 'Manual price');
+        assert.equal(Number(await price.inputValue()), 876.54);
+        await page.locator('#resetManualPricesBtn').click();
+        await saveAndReopen('buy', 'Reset overrides');
+        assert.deepEqual(await page.evaluate(() => CraftBP.collectSessionState().manualPrices), []);
+        assert.equal(Number(await price.inputValue()), 0);
+        passed.push('a manual price and Reset overrides each persist independently');
+
+        const mode = page.locator('#financialRevenueMode');
+        const total = page.locator('#financialRevenueTotalOverride');
+        await mode.press('End');
+        await enterNumber(total, 76543210);
+        await saveAndReopen('buy', 'Fixed total revenue');
+        assert.equal(await mode.inputValue(), 'total');
+        assert.equal(Number(await total.inputValue()), 76543210);
+        assert.equal(await page.locator('#financialSummaryRevenue').textContent(), await page.evaluate(() => formatPrice(76543210)));
+        await mode.press('Home');
+        await saveAndReopen('configure', 'Per-unit revenue');
+        assert.equal(await page.evaluate(() => getRevenueMode()), 'per_unit');
+        passed.push('fixed revenue and switching back to per-unit survive independent saves');
+
+        for (const [button, me, te] of [['#presetMaxEfficiency', 10, 20], ['#presetResetEfficiency', 0, 0]]) {
+            await page.locator(button).click();
+            await saveAndReopen('configure', button);
+            assert.deepEqual(await page.evaluate(() => CraftBP.collectSessionState().meTeConfig.blueprintConfigs[11890]), { me, te });
+        }
+        passed.push('maximum ME/TE and reset each persist without a manual field edit');
+
+        await reopen('run-optimized');
+        const original = await read();
+        assert.equal(original.cycles[34317], 100);
+        assert(original.cycles[29992] > 0);
+        await page.locator('#set-tree-buy').click();
+        await saveAndReopen('run-optimized', 'All buy');
+        const purchased = await read();
+        assert.deepEqual(purchased.items, { 34317: 100 });
+        assert.deepEqual(purchased.cycles, {});
+        assertSavedDemand(purchased);
+        await page.locator('#set-tree-prod').click();
+        await saveAndReopen('run-optimized', 'All produce');
+        const produced = await read();
+        assert.deepEqual(produced.cycles, original.cycles);
+        assert.deepEqual(produced.items, original.items);
+        passed.push('All buy and All produce persist independently and change actual purchases and cycles');
+
         await reopen();
         for (const [button, expected] of [
             ['#stockMaxAllocationsBtn', { 34317: 100 }],
@@ -173,8 +239,7 @@ async function main() {
         assert.equal(await page.locator(stockRow).getAttribute('max'), '20');
         await page.locator('#buy-tab-btn').click(); await waitReady();
         const override = page.locator('.financial-output-group-override').first();
-        await override.fill('87654321');
-        await override.press('Tab');
+        await enterNumber(override, 87654321);
         await saveAndReopen();
         assert.deepEqual(await page.evaluate(() => getOutputGroupRevenueOverrides()), { 'output-group-1': 87654321 });
         await page.locator('#stockLocationFilterClearBtn').click();
@@ -186,6 +251,64 @@ async function main() {
         await saveAndReopen();
         assert.deepEqual(await page.evaluate(() => getOutputGroupRevenueOverrides()), {});
         passed.push('stock locations and fit totals survive independent saves, reopen and explicit reset');
+    }
+    async function verifyProjectRegistry(project) {
+        await page.goto(`${manifest.base_url}/indy_hub/projects/`, { waitUntil: 'networkidle' });
+        const row = page.locator('.registry-row').filter({
+            has: page.locator(`[data-project-progress-button][data-project-ref="${project.ref}"]`),
+        });
+        await row.waitFor();
+        const selection = row.locator('.project-delete-checkbox');
+        const toggle = page.locator('#projectsDeleteModeToggle');
+        const cancel = page.locator('#projectsBulkDeleteCancel');
+        const aligned = () => row.evaluate(tr => {
+            const table = tr.closest('table');
+            return Array.from(tr.cells).every(cell => {
+                const heading = table.querySelector(`thead th.${cell.classList[0]}`);
+                return heading && heading.offsetLeft === cell.offsetLeft && heading.offsetWidth === cell.offsetWidth;
+            });
+        });
+        const normal = await aligned();
+        await toggle.click();
+        const selecting = await aligned();
+        await cancel.click();
+        await page.setViewportSize({ width: 390, height: 844 });
+        if (await page.locator('#sidebar.show').count()) {
+            await page.locator('.navbar-brand[data-bs-target="#sidebar"]').click();
+            await page.locator('#sidebar.collapsing').waitFor({ state: 'detached' });
+        }
+        const mobile = [await selection.isVisible()];
+        await toggle.click();
+        mobile.push(await selection.isVisible());
+        await cancel.click();
+        mobile.push(await selection.isVisible());
+        await page.setViewportSize({ width: 1440, height: 1100 });
+
+        const modal = page.locator('#productionProjectProgressModal');
+        const counts = async () => Promise.all([
+            row.locator('.plan-tag--running strong:visible'),
+            page.locator('.registry-summary__chip--running strong:visible'),
+        ].map(async locator => (await locator.count()) ? Number(await locator.innerText()) : 0));
+        const savedCounts = [];
+        for (const state of ['in_progress', 'completed']) {
+            await row.locator('[data-project-progress-button]').click();
+            await modal.locator(`[data-progress-state="${state}"]`).first().check();
+            await page.locator('#productionProjectProgressSaveBtn').click();
+            await page.locator('#productionProjectProgressStatus.alert-success').waitFor();
+            await modal.locator('.btn-close').click();
+            await modal.waitFor({ state: 'hidden' });
+            const immediate = await counts();
+            await page.reload({ waitUntil: 'networkidle' });
+            savedCounts.push({ immediate, reopened: await counts() });
+        }
+        assert.deepEqual({ normal, selecting, mobile, savedCounts }, {
+            normal: true, selecting: true, mobile: [false, true, false],
+            savedCounts: [
+                { immediate: [1, 1], reopened: [1, 1] },
+                { immediate: [0, 0], reopened: [0, 0] },
+            ],
+        });
+        passed.push('project headers align, mobile selection is opt-in and saved tracking updates row and summary before reload');
     }
     async function verifyCategoryAssignments(project) {
         // Start before any tracked field has been edited: Apply alone must make
@@ -231,6 +354,7 @@ async function main() {
         if (!process.env.INDY_HUB_CRAFT_FUEL_ONLY) {
         const confessor = manifest.projects.find(project => project.blueprint_id === 34318);
         await verifyWorkspaceEdits(confessor);
+        await verifyProjectRegistry(confessor);
         await verifyCategoryAssignments(confessor);
         const response = await page.goto(`${manifest.base_url}/indy_hub/craft/project/${confessor.ref}/?refresh_sde=yes`, { waitUntil: 'networkidle' });
         assert.equal(response.status(), 200);
@@ -436,6 +560,7 @@ async function main() {
         topChildren.forEach(id => { if (result.choices[id]) assert.equal(result.choices[id], 'buy'); });
         assert.equal(result.assignments[34317], 1);
         assert.equal(result.cycles[29992], 148);
+        assertSavedDemand(result);
         passed.push('server save + reload preserves decisions, structure assignments and stock');
         await page.locator('#stock-tab-btn').click();
         const finalStock = page.locator('.craft-stock-allocation-input[data-type-id="34317"]');
@@ -449,6 +574,8 @@ async function main() {
         await page.reload({ waitUntil: 'networkidle' }); await waitReady();
         result = await read(); assert.deepEqual(result.items, {}); assert.deepEqual(result.cycles, {});
         assert.equal(await page.evaluate(() => getCraftStockAllocations()['29992']), 50);
+        assertSavedDemand(result);
+        assert.equal(workspaceSaves.at(-1).items.find(item => item.type_id === 34317).stock_applied, 100);
         passed.push('saved zero-demand workspace reloads without phantom direct-material purchases');
         await page.locator('#buy-tab-btn').click(); await waitReady();
         await page.locator('#financialItemsBody').waitFor({ state: 'visible' });

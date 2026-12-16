@@ -112,7 +112,7 @@
                                 <span class="fulfill-spec fulfill-spec--te">TE {{ req.time_efficiency }}</span>
                             </div>
                             <div class="fulfill-request-item__footer">
-                                <span class="fulfill-status {{ req.status_class }}">{{ req.status_label }}</span>
+                                <span class="fulfill-status {{ req.status_class }}" data-copy-status-label="{{ req.id }}">{{ req.status_label }}</span>
                                 <span class="fulfill-request-item__time">{{ req.created_at|naturaltime }}</span>
                             </div>
                             {% if req.chat and req.chat.has_unread %}
@@ -162,7 +162,7 @@
                             <div class="fwp-header__chips">
                                 <span class="fulfill-spec fulfill-spec--me">ME {{ req.material_efficiency }}</span>
                                 <span class="fulfill-spec fulfill-spec--te">TE {{ req.time_efficiency }}</span>
-                                <span class="fulfill-status {{ req.status_class }}">{{ req.status_label }}</span>
+                                <span class="fulfill-status {{ req.status_class }}" data-copy-status-label="{{ req.id }}">{{ req.status_label }}</span>
                                 {% if req.chat and req.chat.has_unread %}
                                 <span class="fwp-unread-badge"><i class="fas fa-circle fa-xs me-1"></i>{% trans "Unread" %}</span>
                                 {% endif %}
@@ -308,7 +308,7 @@
                                 <h3 class="fwp-section__title">{% trans "Actions" %}</h3>
                             </div>
                             {% if req.status_hint %}
-                            <p class="fwp-section__hint">{{ req.status_hint }}</p>
+                            <p class="fwp-section__hint" data-copy-status-hint="{{ req.id }}">{{ req.status_hint }}</p>
                             {% endif %}
                             <div class="fulfill-reference-actions">
                                 <div data-request-offer-actions{% if not req.show_offer_actions %} class="d-none"{% endif %}>
@@ -657,6 +657,6 @@
         }
     });
 </script>
-<script src="{% static 'indy_hub/js/bp_copy_chat.js' %}?v=20260412-1915"></script>
+<script src="{% static 'indy_hub/js/bp_copy_chat.js' %}?v=20261216-01"></script>
 <script src="{% static 'indy_hub/js/bp_copy_fulfill.js' %}?v=20260428-cost-breakdown-r11"></script>
 {% endblock %}

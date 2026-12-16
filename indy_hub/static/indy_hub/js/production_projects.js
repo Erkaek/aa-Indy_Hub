@@ -634,35 +634,21 @@
         });
     }
 
-    function updateProgressCard(card, progress) {
-        if (!card) {
-            return;
+    function updateRunningCounts(root, row, count) {
+        function setCount(badge, value) {
+            badge.querySelector('strong').textContent = formatInteger(value);
+            badge.classList.toggle('d-none', value === 0);
         }
 
-        var normalized = normalizeProgressState(progress);
-        var bar = card.querySelector('[data-project-progress-bar]');
-        var summary = card.querySelector('[data-project-progress-summary]');
-        var label = card.querySelector('[data-project-progress-label]');
-        var percentage = normalized.completion_percentage;
-
-        if (bar) {
-            bar.style.width = percentage + '%';
-            bar.classList.toggle('progress-bar-striped', normalized.in_progress_count > 0);
-            bar.classList.toggle('progress-bar-animated', normalized.in_progress_count > 0);
-            if (bar.parentElement) {
-                bar.parentElement.setAttribute('aria-valuenow', String(percentage));
-            }
-        }
-        if (label) {
-            label.textContent = percentage + '%';
-        }
-        if (summary) {
-            if (normalized.total_count > 0) {
-                summary.textContent = normalized.progress_quantity + ' / ' + normalized.total_quantity + ' units covered • ' + normalized.in_progress_count + ' lines in production';
-            } else {
-                summary.textContent = 'No production lines';
-            }
-        }
+        row.dataset.runningCount = String(count);
+        setCount(row.querySelector('.plan-tag--running'), count);
+        // The registry total covers drafts and saved projects, including any
+        // with tracked jobs but no saved plan. Archived rows never contribute.
+        var total = 0;
+        root.querySelectorAll('.registry-row:not(.registry-row--archived)').forEach(function (item) {
+            total += Number(item.dataset.runningCount) || 0;
+        });
+        setCount(root.querySelector('.registry-summary__chip--running'), total);
     }
 
     function bindEvents(root) {
@@ -686,7 +672,6 @@
         var progressState = {
             saveUrl: null,
             triggerButton: null,
-            card: null,
             progress: null
         };
         var deleteState = {
@@ -853,7 +838,6 @@
 
             progressState.saveUrl = progressButton.dataset.projectProgressSaveUrl || '';
             progressState.triggerButton = progressButton;
-            progressState.card = progressButton.closest('[data-project-progress-card]');
 
             var projectName = progressButton.dataset.projectName || 'Project';
             var description = document.getElementById('productionProjectProgressModalDescription');
@@ -911,7 +895,6 @@
             progressModal.addEventListener('hidden.bs.modal', function () {
                 progressState.saveUrl = null;
                 progressState.triggerButton = null;
-                progressState.card = null;
                 progressState.progress = null;
             });
         }
@@ -923,6 +906,7 @@
                     return;
                 }
 
+                var trigger = progressState.triggerButton;
                 var payload = collectProgressFromModal(progressState.progress);
                 progressSaveButton.disabled = true;
                 setProgressStatus('Saving production tracking…', 'info');
@@ -934,12 +918,9 @@
                         linked_job_ids_by_item: payload.linked_job_ids_by_item
                     });
                     var normalized = normalizeProgressState(result.progress || payload);
-                    progressState.progress = normalized;
-                    renderProgressRows(normalized);
-                    renderProgressSummary(normalized);
-                    updateProgressCard(progressState.card, normalized);
+                    updateRunningCounts(root, trigger.closest('.registry-row'), normalized.in_progress_count);
 
-                    var jsonId = progressState.triggerButton && progressState.triggerButton.dataset.projectProgressJsonId;
+                    var jsonId = trigger.dataset.projectProgressJsonId;
                     if (jsonId) {
                         var scriptNode = document.getElementById(jsonId);
                         if (scriptNode) {
@@ -947,10 +928,18 @@
                         }
                     }
 
-                    setProgressStatus('Production tracking saved.', 'success');
+                    // The modal may have closed or switched projects during the request.
+                    if (progressState.triggerButton === trigger) {
+                        progressState.progress = normalized;
+                        renderProgressRows(normalized);
+                        renderProgressSummary(normalized);
+                        setProgressStatus('Production tracking saved.', 'success');
+                    }
                 } catch (error) {
                     console.error('[ProductionProjects] Progress save failed', error);
-                    setProgressStatus(error.message || 'Unable to save project progress.', 'danger');
+                    if (progressState.triggerButton === trigger) {
+                        setProgressStatus(error.message || 'Unable to save project progress.', 'danger');
+                    }
                 } finally {
                     progressSaveButton.disabled = false;
                 }

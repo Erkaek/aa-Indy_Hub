@@ -36,7 +36,7 @@
         <a href="?status=open" class="mrp-metric">
             <div>
                 <p class="mrp-metric__label">{% trans "Waiting for Builders" %}</p>
-                <p class="mrp-metric__value">{{ metrics.open|default:0 }}</p>
+                <p class="mrp-metric__value" data-copy-metric="open">{{ metrics.open|default:0 }}</p>
                 <span class="mrp-metric__hint">{% trans "Requests with no confirmed provider yet." %}</span>
             </div>
             <span class="mrp-metric__icon"><i class="fas fa-hourglass-half"></i></span>
@@ -44,7 +44,7 @@
         <a href="?status=action_required" class="mrp-metric">
             <div>
                 <p class="mrp-metric__label">{% trans "Your Action" %}</p>
-                <p class="mrp-metric__value">{{ metrics.action_required|default:0 }}</p>
+                <p class="mrp-metric__value" data-copy-metric="action_required">{{ metrics.action_required|default:0 }}</p>
                 <span class="mrp-metric__hint">{% trans "Conditional proposals or agreements waiting on you." %}</span>
             </div>
             <span class="mrp-metric__icon"><i class="fas fa-bell"></i></span>
@@ -143,14 +143,14 @@
                                     <div class="fulfill-request-item__titles">
                                         <h3>{{ req.type_name }}</h3>
                                         <p class="fulfill-request-item__requester">{{ req.copies_requested }} {% trans "copies" %} · {{ req.runs_requested }} {% trans "runs / copy" %}</p>
-                                        <p class="fulfill-request-item__meta-line">{{ req.status_hint }}</p>
+                                        <p class="fulfill-request-item__meta-line" data-copy-status-hint="{{ req.id }}">{{ req.status_hint }}</p>
                                     </div>
                                     <div class="fulfill-request-item__chips">
                                         <span class="fulfill-spec fulfill-spec--me">ME {{ req.material_efficiency }}</span>
                                         <span class="fulfill-spec fulfill-spec--te">TE {{ req.time_efficiency }}</span>
                                     </div>
                                     <div class="fulfill-request-item__footer">
-                                        <span class="fulfill-status {{ req.status_class|default:'bg-secondary' }}">{{ req.status_label }}</span>
+                                        <span class="fulfill-status {{ req.status_class|default:'bg-secondary' }}" data-copy-status-label="{{ req.id }}">{{ req.status_label }}</span>
                                         <span class="fulfill-request-item__time">{{ req.created_at|naturaltime }}</span>
                                     </div>
                                     {% if req.chat_actions %}
@@ -185,7 +185,7 @@
                                         <span class="fulfill-spec fulfill-spec--me">ME {{ req.material_efficiency }}</span>
                                         <span class="fulfill-spec fulfill-spec--te">TE {{ req.time_efficiency }}</span>
                                         <span class="fulfill-spec">{{ req.copies_requested }} {% trans "copies" %} · {{ req.runs_requested }} {% trans "runs" %}</span>
-                                        <span class="fulfill-status {{ req.status_class|default:'bg-secondary' }}">{{ req.status_label }}</span>
+                                        <span class="fulfill-status {{ req.status_class|default:'bg-secondary' }}" data-copy-status-label="{{ req.id }}">{{ req.status_label }}</span>
                                     </div>
                                 </div>
                             </div>
@@ -200,7 +200,7 @@
                                 </div>
                                 <div class="fwp-stat">
                                     <span>{% trans "Stage" %}</span>
-                                    <strong>{{ req.status_hint }}</strong>
+                                    <strong data-copy-status-hint="{{ req.id }}">{{ req.status_hint }}</strong>
                                 </div>
                             </div>
                         </div>
@@ -318,14 +318,15 @@
                             <div class="fwp-panel-col">
 
                                 {# Actions #}
-                                <section class="fwp-section fwp-section--actions" data-copy-request-actions data-request-id="{{ req.id }}" data-viewer-role="buyer">
+                                <section class="fwp-section fwp-section--actions" data-copy-request-actions data-request-id="{{ req.id }}" data-viewer-role="buyer"
+                                    {% if req.pending_offer_count == 1 %}data-copy-buyer-state="{{ req.status_key }}"{% endif %}>
                                     <div class="fwp-section__head">
                                         <div>
                                             <p class="fwp-section__eyebrow">{% trans "Request" %}</p>
                                             <h3 class="fwp-section__title">{% trans "Status and actions" %}</h3>
                                         </div>
                                     </div>
-                                    <p class="fwp-section__hint">{{ req.status_hint }}</p>
+                                    <p class="fwp-section__hint" data-copy-status-hint="{{ req.id }}">{{ req.status_hint }}</p>
                                     {% if req.accepted_offer %}
                                     <div class="mrp-note">
                                         <i class="fas fa-handshake"></i>
@@ -428,7 +429,7 @@
                                     <div class="fwp-detail-list">
                                         <div class="fwp-detail-row">
                                             <span>{% trans "Status" %}</span>
-                                            <strong>{{ req.status_label }}</strong>
+                                            <strong data-copy-status-label="{{ req.id }}">{{ req.status_label }}</strong>
                                         </div>
                                         <div class="fwp-detail-row">
                                             <span>{% trans "Builder" %}</span>
@@ -436,7 +437,7 @@
                                         </div>
                                         <div class="fwp-detail-row">
                                             <span>{% trans "Pending offers" %}</span>
-                                            <strong>{{ req.cond_offers|length }}</strong>
+                                            <strong>{{ req.pending_offer_count }}</strong>
                                         </div>
                                         <div class="fwp-detail-row">
                                             <span>{% trans "Delivery" %}</span>
@@ -454,8 +455,13 @@
             {% else %}
             <div class="fwp-empty-state">
                 <div class="fwp-empty-state__icon"><i class="fas fa-inbox"></i></div>
+                {% if active_filter != 'all' and metrics.total > metrics.delivered %}
+                <h3>{% trans "No requests match this filter." %}</h3>
+                <a href="?status=all">{% trans "Show all active requests" %}</a>
+                {% else %}
                 <h3>{% trans "No active requests" %}</h3>
                 <p>{% trans "Create a new copy request to get started." %}</p>
+                {% endif %}
             </div>
             {% endif %}
         </div>
@@ -652,6 +658,6 @@
         }
     });
 </script>
-<script src="{% static 'indy_hub/js/bp_copy_chat.js' %}?v=20260413-0010"></script>
+<script src="{% static 'indy_hub/js/bp_copy_chat.js' %}?v=20261216-01"></script>
 <script src="{% static 'indy_hub/js/bp_copy_fulfill.js' %}?v=20260413-2118"></script>
 {% endblock %}

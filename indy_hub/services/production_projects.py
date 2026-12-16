@@ -877,7 +877,7 @@ def project_workspace_preserves_recipe(
         workspace_state.get("use_corp_blueprints")
     ):
         return False
-    output_overrides = _extract_workspace_final_output_quantity_overrides(
+    output_overrides = extract_workspace_final_output_quantity_overrides(
         workspace_state
     )
     # EFT quantity overrides index fit groups, not their raw hull/module rows.
@@ -1532,7 +1532,7 @@ def _extract_workspace_structure_assignments(
     return assignments
 
 
-def _extract_workspace_final_output_quantity_overrides(
+def extract_workspace_final_output_quantity_overrides(
     workspace_state: dict[str, object] | None,
 ) -> dict[int, int]:
     state = workspace_state if isinstance(workspace_state, dict) else {}
@@ -1784,6 +1784,47 @@ def _scale_project_selected_items_for_fit_group_multipliers(
     return scaled_items
 
 
+def apply_project_output_quantities(
+    project: ProductionProject,
+    selected_items: Sequence[ProductionProjectItem],
+    *,
+    saved_runs: int,
+    target_runs: int,
+    final_quantity_overrides: dict[int, int],
+) -> tuple[list[ProductionProjectItem], dict[str, int]]:
+    """Apply the workspace's indexed outputs to copies in category/id order."""
+    selected_items = _scale_project_selected_items_for_runs(
+        project=project,
+        selected_items=selected_items,
+        saved_runs=saved_runs,
+        target_runs=target_runs,
+    )
+    if project.source_kind == ProductionProject.SourceKind.EFT:
+        fit_group_keys: list[str] = []
+        for item in selected_items:
+            metadata = item.metadata if isinstance(item.metadata, dict) else {}
+            fit_group = str(metadata.get("fit_group") or "")
+            if fit_group and fit_group not in fit_group_keys:
+                fit_group_keys.append(fit_group)
+
+        fit_group_multipliers = {
+            fit_group: max(1, int(final_quantity_overrides.get(index) or 1))
+            for index, fit_group in enumerate(fit_group_keys)
+        }
+        selected_items = _scale_project_selected_items_for_fit_group_multipliers(
+            selected_items,
+            fit_group_multipliers,
+        )
+    elif final_quantity_overrides:
+        fit_group_multipliers = {}
+        for output_index, quantity in final_quantity_overrides.items():
+            if 0 <= output_index < len(selected_items):
+                selected_items[output_index].quantity_requested = max(1, int(quantity))
+    else:
+        fit_group_multipliers = {}
+    return selected_items, fit_group_multipliers
+
+
 def create_project_from_single_blueprint(
     *,
     user,
@@ -1926,7 +1967,7 @@ def build_project_workspace_payload(
         me_te_overrides,
     )
     final_quantity_overrides = _merge_final_output_quantity_overrides(
-        _extract_workspace_final_output_quantity_overrides(workspace_state),
+        extract_workspace_final_output_quantity_overrides(workspace_state),
         final_output_quantity_overrides,
     )
     use_corp_blueprints = bool(
@@ -2037,39 +2078,16 @@ def build_project_workspace_payload(
             },
         }
 
-    selected_items = _scale_project_selected_items_for_runs(
-        project=project,
-        selected_items=selected_items,
+    selected_items, fit_group_multipliers = apply_project_output_quantities(
+        project,
+        selected_items,
         saved_runs=saved_runs,
         target_runs=target_runs,
+        final_quantity_overrides=final_quantity_overrides,
     )
-    if is_eft_project:
-        fit_group_keys: list[str] = []
-        for item in selected_items:
-            metadata = item.metadata if isinstance(item.metadata, dict) else {}
-            fit_group = str(metadata.get("fit_group") or "")
-            if fit_group and fit_group not in fit_group_keys:
-                fit_group_keys.append(fit_group)
-
-        fit_group_multipliers = {
-            fit_group: max(1, int(final_quantity_overrides.get(index) or 1))
-            for index, fit_group in enumerate(fit_group_keys)
-        }
-        selected_items = _scale_project_selected_items_for_fit_group_multipliers(
-            selected_items,
-            fit_group_multipliers,
-        )
+    if is_eft_project or final_quantity_overrides:
         workspace_state["runs"] = 1
         target_runs = 1
-    elif final_quantity_overrides:
-        fit_group_multipliers = {}
-        for output_index, quantity in final_quantity_overrides.items():
-            if 0 <= output_index < len(selected_items):
-                selected_items[output_index].quantity_requested = max(1, int(quantity))
-        workspace_state["runs"] = 1
-        target_runs = 1
-    else:
-        fit_group_multipliers = {}
 
     blueprint_product_cache: dict[int, dict[str, object] | None] = {}
     blueprint_recipe_cache: dict[tuple[int, int], dict[str, object]] = {}

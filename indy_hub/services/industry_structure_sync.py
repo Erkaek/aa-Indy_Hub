@@ -13,7 +13,8 @@ from esi.exceptions import ESIBucketLimitException, ESIErrorLimitException
 from esi.models import Token
 
 # AA Example App
-from indy_hub.models import CharacterRoles, IndustryStructure
+from indy_hub.models import IndustryStructure
+from indy_hub.services.corporation_roles import fresh_role_snapshots
 from indy_hub.services.esi_client import (
     ESIClientError,
     ESIForbiddenError,
@@ -55,15 +56,20 @@ def _normalize_role_name(raw_role: object) -> str:
     return value.replace(" ", "_").replace("-", "_")
 
 
-def _character_has_structure_sync_role(character_id: int, corporation_id: int) -> bool:
-    role_snapshot = CharacterRoles.objects.filter(
-        character_id=character_id,
-        corporation_id=corporation_id,
-    ).first()
-
-    if role_snapshot is None:
-        # Compatibility fallback for legacy rows that might not have corporation_id.
-        role_snapshot = CharacterRoles.objects.filter(character_id=character_id).first()
+def _character_has_structure_sync_role(
+    character_id: int, corporation_id: int, owner_user_id: int | None
+) -> bool:
+    if not owner_user_id:
+        return False
+    role_snapshot = (
+        fresh_role_snapshots(now=timezone.now())
+        .filter(
+            character_id=character_id,
+            corporation_id=corporation_id,
+            owner_user_id=owner_user_id,
+        )
+        .first()
+    )
 
     if role_snapshot is None:
         return False
@@ -179,7 +185,7 @@ def _get_character_for_scope(
         except Exception:
             return False
 
-    role_eligibility_cache: dict[tuple[int, int], bool] = {}
+    role_eligibility_cache: dict[tuple[int, int, int | None], bool] = {}
     skipped_for_missing_roles = 0
     sample_skipped_character_id: int | None = None
 
@@ -192,13 +198,10 @@ def _get_character_for_scope(
                 continue
 
             candidate_character_id = int(token.character_id)
-            cache_key = (candidate_character_id, int(corporation_id))
+            cache_key = (candidate_character_id, int(corporation_id), token.user_id)
             has_required_role = role_eligibility_cache.get(cache_key)
             if has_required_role is None:
-                has_required_role = _character_has_structure_sync_role(
-                    candidate_character_id,
-                    int(corporation_id),
-                )
+                has_required_role = _character_has_structure_sync_role(*cache_key)
                 role_eligibility_cache[cache_key] = has_required_role
 
             if not has_required_role:
@@ -318,7 +321,7 @@ def _iter_syncable_corporations(tokens) -> list[dict[str, object]]:
     from allianceauth.eveonline.models import EveCharacter
 
     corporations_by_id: dict[int, dict[str, object]] = {}
-    role_eligibility_cache: dict[tuple[int, int], bool] = {}
+    role_eligibility_cache: dict[tuple[int, int, int | None], bool] = {}
     skipped_by_corporation: dict[int, dict[str, int]] = {}
     for token in tokens:
         character_id = getattr(token, "character_id", None)
@@ -343,13 +346,10 @@ def _iter_syncable_corporations(tokens) -> list[dict[str, object]]:
         if corporation_id in corporations_by_id:
             continue
 
-        cache_key = (int(character_id), corporation_id)
+        cache_key = (int(character_id), corporation_id, getattr(token, "user_id", None))
         has_required_role = role_eligibility_cache.get(cache_key)
         if has_required_role is None:
-            has_required_role = _character_has_structure_sync_role(
-                int(character_id),
-                corporation_id,
-            )
+            has_required_role = _character_has_structure_sync_role(*cache_key)
             role_eligibility_cache[cache_key] = has_required_role
 
         if not has_required_role:

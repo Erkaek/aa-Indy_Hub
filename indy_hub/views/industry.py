@@ -119,6 +119,7 @@ from ..services.industry_chat_helpers import (
 )
 from ..services.industry_chat_helpers import (
     execute_bp_chat_decision,
+    proposal_status_label,
 )
 from ..services.industry_chat_helpers import (
     resolve_chat_viewer_role as _resolve_chat_viewer_role_service,
@@ -231,7 +232,10 @@ from ..services.production_projects import (
     set_temporary_project_workspace,
     strip_project_workspace_cache,
 )
-from ..services.project_progress import normalize_project_progress
+from ..services.project_progress import (
+    get_project_plan_items,
+    normalize_project_progress,
+)
 from ..tasks.industry import (
     BLUEPRINT_SCOPE,
     CORP_BLUEPRINT_SCOPE_SET,
@@ -1503,7 +1507,6 @@ def all_bp_list(request):
     if per_page not in {10, 25, 50, 100, 200}:
         per_page = 25
     page = max(page, 1)
-    offset = (page - 1) * per_page
 
     where_clauses = ["COALESCE(t.published, 0) = 1"]
     params: list[Any] = []
@@ -1566,6 +1569,9 @@ def all_bp_list(request):
         with connection.cursor() as cursor:
             cursor.execute(count_sql, params)
             total_blueprints = int(cursor.fetchone()[0] or 0)
+            paginator = Paginator(range(total_blueprints), per_page)
+            blueprints_page = paginator.get_page(page)
+            offset = (blueprints_page.number - 1) * per_page
 
             cursor.execute(data_sql, [*params, per_page, offset])
             blueprints = [
@@ -1576,8 +1582,6 @@ def all_bp_list(request):
                 for row in cursor.fetchall()
             ]
 
-        paginator = Paginator(range(total_blueprints), per_page)
-        blueprints_page = paginator.get_page(page)
         blueprints_page.object_list = blueprints
 
         with connection.cursor() as cursor:
@@ -1604,6 +1608,7 @@ def all_bp_list(request):
             "search": search,
             "activity_id": activity_id,
             "market_group_id": market_group_id,
+            "per_page": per_page,
         },
         "activity_options": activity_options,
         "market_group_options": market_group_options,
@@ -3528,16 +3533,12 @@ def bp_copy_fulfill_requests(request):
         "waiting_on_you": {
             "label": _("Confirm agreement"),
             "badge": "bg-warning text-dark",
-            "hint": _(
-                "The buyer already accepted your terms. Confirm in chat to lock in the agreement."
-            ),
+            "hint": _("Review the buyer's proposal in chat."),
         },
         "ready_to_deliver": {
             "label": _("Ready to deliver"),
             "badge": "bg-success text-white",
-            "hint": _(
-                "Buyer accepted your offer. Deliver the copies and mark the request as complete."
-            ),
+            "hint": _("Deliver the copies and mark the request as complete."),
         },
         "offer_rejected": {
             "label": _("Offer rejected"),
@@ -4081,6 +4082,15 @@ def bp_copy_fulfill_requests(request):
 
         status_info = status_meta[status_key]
         status_hint = status_info["hint"]
+        if my_offer and status_key in {"waiting_on_buyer", "waiting_on_you"}:
+            status_hint = (
+                proposal_status_label(
+                    my_offer,
+                    viewer_role="seller",
+                    amount_display=_format_isk_amount(my_offer.proposed_amount),
+                )
+                or status_hint
+            )
 
         show_offer_actions = status_key in {
             "awaiting_response",
@@ -4438,27 +4448,11 @@ def bp_copy_fulfill_requests(request):
                     getattr(my_offer, "proposed_amount", None)
                 ),
                 "negotiation_notice": (
-                    _(
-                        "Current proposal sent: %(amount)s ISK. Waiting for the buyer to confirm or counter."
-                    )
-                    % {"amount": _format_isk_amount(my_offer.proposed_amount)}
+                    status_hint
                     if my_offer
                     and my_offer.status == "conditional"
                     and my_offer.proposed_amount is not None
-                    and my_offer.accepted_by_seller
-                    and not my_offer.accepted_by_buyer
-                    else (
-                        _(
-                            "Buyer proposed %(amount)s ISK. Confirm it here or counter from the proposal bar."
-                        )
-                        % {"amount": _format_isk_amount(my_offer.proposed_amount)}
-                        if my_offer
-                        and my_offer.status == "conditional"
-                        and my_offer.proposed_amount is not None
-                        and my_offer.accepted_by_buyer
-                        and not my_offer.accepted_by_seller
-                        else ""
-                    )
+                    else ""
                 ),
                 "chat_preview": (
                     offer_chat_payload.get("preview", []) if offer_chat_payload else []
@@ -5201,14 +5195,12 @@ def bp_copy_my_requests(request):
         "waiting_on_builder": {
             "label": _("Waiting on builder"),
             "badge": "bg-warning text-dark",
-            "hint": _("You've confirmed the terms. Waiting for the builder to accept."),
+            "hint": _("Waiting for the builder to respond."),
         },
         "waiting_on_you": {
             "label": _("Confirm agreement"),
             "badge": "bg-warning text-dark",
-            "hint": _(
-                "The builder accepted your terms. Confirm in chat to finalise the agreement."
-            ),
+            "hint": _("Review the builder's proposal in chat."),
         },
         "delivered": {
             "label": _("Delivered"),
@@ -5225,6 +5217,14 @@ def bp_copy_my_requests(request):
         "delivered": 0,
     }
 
+    metric_by_status = {
+        "open": "open",
+        "waiting_on_builder": "open",
+        "action_required": "action_required",
+        "waiting_on_you": "action_required",
+        "awaiting_delivery": "awaiting_delivery",
+        "delivered": "delivered",
+    }
     active_requests: list[dict[str, Any]] = []
     history_requests: list[dict[str, Any]] = []
     for req in qs:
@@ -5259,12 +5259,14 @@ def bp_copy_my_requests(request):
                 cond_waiting_builder = {
                     "builder_label": label,
                     "chat": chat_payload,
+                    "offer": offer,
                 }
                 continue
             if offer.accepted_by_seller and not offer.accepted_by_buyer:
                 cond_waiting_buyer = {
                     "builder_label": label,
                     "chat": chat_payload,
+                    "offer": offer,
                 }
                 continue
 
@@ -5289,19 +5291,20 @@ def bp_copy_my_requests(request):
             status_key = "waiting_on_builder"
 
         metrics["total"] += 1
-        metrics_key = {
-            "open": "open",
-            "waiting_on_builder": "open",
-            "action_required": "action_required",
-            "waiting_on_you": "action_required",
-            "awaiting_delivery": "awaiting_delivery",
-            "delivered": "delivered",
-        }.get(status_key)
-        if metrics_key:
-            metrics[metrics_key] += 1
+        metrics[metric_by_status[status_key]] += 1
 
         status_info = status_meta[status_key]
         status_hint = status_info["hint"]
+        if status_key in {"waiting_on_you", "waiting_on_builder"}:
+            pending_offer = (cond_waiting_buyer or cond_waiting_builder)["offer"]
+            status_hint = (
+                proposal_status_label(
+                    pending_offer,
+                    viewer_role="buyer",
+                    amount_display=_format_isk_amount(pending_offer.proposed_amount),
+                )
+                or status_hint
+            )
 
         chat_actions = []
         if cond_waiting_buyer and cond_waiting_buyer.get("chat"):
@@ -5386,6 +5389,7 @@ def bp_copy_my_requests(request):
                     "closed_at": closed_at,
                 }
             )
+            continue
 
         active_requests.append(
             {
@@ -5402,6 +5406,7 @@ def bp_copy_my_requests(request):
                 "cond_waiting_builder": cond_waiting_builder,
                 "cond_waiting_buyer": cond_waiting_buyer,
                 "cond_offers": cond_offer_data,
+                "pending_offer_count": len(conditional_offers),
                 "chat_actions": chat_actions,
                 "delivered": req.delivered,
                 "is_history": is_history,
@@ -5430,7 +5435,10 @@ def bp_copy_my_requests(request):
     context["active_filter"] = active_filter
     if active_filter != "all":
         context["my_requests"] = [
-            req for req in active_requests if req.get("status_key") == active_filter
+            req
+            for req in active_requests
+            if req["status_key"] == active_filter
+            or metric_by_status[req["status_key"]] == active_filter
         ]
     if auto_open_chat_id:
         context["auto_open_chat_id"] = auto_open_chat_id
@@ -5764,14 +5772,26 @@ def production_simulations_list(request):
         project.workspace_url = reverse(
             "indy_hub:craft_project", args=[project.project_ref]
         )
+        plan_items = get_project_plan_items(project)
+        if plan_items:
+            project.summary = {
+                **(project.summary or {}),
+                "selected_items": len(plan_items),
+                "selected_quantity": sum(
+                    item.quantity_requested for item in plan_items
+                ),
+                "craftable_items": sum(item.is_craftable for item in plan_items),
+                "buy_items": sum(
+                    item.inclusion_mode == ProductionProjectItem.InclusionMode.BUY
+                    for item in plan_items
+                ),
+            }
         project.activity_progress = normalize_project_progress(
-            project, (project.summary or {}).get("item_progress")
+            project, (project.summary or {}).get("item_progress"), plan_items=plan_items
         )
         project.progress_json_id = f"project-progress-{project.project_ref}"
         # Determine the hero icon for the project card.
-        selected_items = [
-            item for item in project.items.all() if item.is_selected and item.type_id
-        ]
+        selected_items = [item for item in plan_items if item.type_id]
         produce_items = [
             item
             for item in selected_items
@@ -5816,10 +5836,26 @@ def production_simulations_list(request):
             plan_total = int(ws_state.get("total_items") or 0) or (plan_prod + plan_buy)
         else:
             plan_prod = plan_buy = plan_total = 0
+        # Older plans counted all saved switches, even descendants of a
+        # purchased or fully stocked output. Only direct purchases remain.
+        if plan_items and not project.activity_progress["total_count"]:
+            plan_prod = 0
+            plan_total = plan_buy = len(
+                {
+                    item.type_id
+                    for item in plan_items
+                    if item.type_id
+                    and item.inclusion_mode == ProductionProjectItem.InclusionMode.BUY
+                }
+            )
         project.plan_prod_lines = plan_prod
         project.plan_buy_lines = plan_buy
         project.plan_total_lines = plan_total
-        project.has_plan_scope = bool(plan_prod or plan_buy)
+        project.has_plan_scope = bool(
+            plan_prod
+            or plan_buy
+            or (isinstance(ws_state, dict) and ws_state.get("items"))
+        )
 
     # Return JSON when the API payload is requested
     if request.GET.get("api") == "1":
@@ -5839,9 +5875,7 @@ def production_simulations_list(request):
                     "selected_quantity": int(summary.get("selected_quantity") or 0),
                     "craftable_items": int(summary.get("craftable_items") or 0),
                     "buy_items": int(summary.get("buy_items") or 0),
-                    "activity_progress": normalize_project_progress(
-                        project, summary.get("item_progress")
-                    ),
+                    "activity_progress": project.activity_progress,
                     "updated_at": project.updated_at.strftime("%Y-%m-%d %H:%M"),
                     "workspace_url": project.workspace_url,
                 }

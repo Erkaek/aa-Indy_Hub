@@ -3724,7 +3724,6 @@ html[data-theme="darkly"] #blueprintSearchInput {
     }
 
     .craft-stackable-table,
-    .craft-stackable-table thead,
     .craft-stackable-table tbody,
     .craft-stackable-table tfoot,
     .craft-stackable-table tr,
@@ -3735,6 +3734,9 @@ html[data-theme="darkly"] #blueprintSearchInput {
     }
 
     .craft-stackable-table thead {
+        /* This clipped header is positioned outside the normal table flow.
+         * Giving it the full row width would extend past the page gutters. */
+        display: block;
         position: absolute;
         clip: rect(0 0 0 0);
         clip-path: inset(100%);

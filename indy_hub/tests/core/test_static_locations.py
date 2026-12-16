@@ -43,6 +43,35 @@ class StaticLocationTests(TestCase):
         sde.EveSDE.clear_cache()
         self.assertIsNone(client.fetch_station_name(60003760))
 
+    def test_zip_install_reads_named_local_locations_without_a_rest_release(self):
+        state = sde.EveSDE.get_solo()
+        state.release = None
+        state.save()
+        sde.SolarSystem.objects.create(id=30000142, name="Jita")
+        sde.Star.objects.create(id=40000001, solar_system_id=30000142)
+        sde.NPCStation.objects.create(id=60003760, name="Local station")
+        StaticLocationName.objects.create(
+            location_id=30000142, name="Obsolete", release=self.release + ":1"
+        )
+        client = ESIClient()
+        with (
+            patch.object(
+                client,
+                "_enforce_task_scope_budget",
+                side_effect=AssertionError("ESI forbidden"),
+            ),
+            patch(
+                "indy_hub.services.static_locations.download",
+                side_effect=AssertionError("REST forbidden"),
+            ),
+        ):
+            sync_static_location_names()
+            self.assertEqual(
+                client.resolve_ids_to_names([30000142, 60003760, 30000001, 40000001]),
+                {30000142: "Jita", 60003760: "Local station", 40000001: "Jita"},
+            )
+            self.assertEqual(client.fetch_station_name(60003760), "Local station")
+
     def test_station_generation_uses_unique_orbit_names_and_skips_repeated_downloads(
         self,
     ):

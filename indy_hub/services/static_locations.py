@@ -29,7 +29,35 @@ def is_static_location(identifier):
 def resolve_static_location_names(ids):
     release = sde.EveSDE.get_solo().release
     if not release:
-        return {}
+        # ZIP imports have no REST generation. Use only locally named rows,
+        # without consulting a snapshot from a previous REST installation.
+        pending = set(ids)
+        names = {}
+        for model in (
+            sde.SolarSystem,
+            sde.NPCStation,
+            sde.Region,
+            sde.Constellation,
+            sde.Planet,
+            sde.Moon,
+            sde.Stargate,
+            sde.Landmark,
+        ):
+            if not pending:
+                break
+            for row in _rows(model).filter(id__in=pending):
+                name = row.get("name_en") or row["name"]
+                if name:
+                    names[row["id"]] = name
+                    pending.discard(row["id"])
+        if pending:
+            # Star.name is a Python property backed by its solar system.
+            names.update(
+                sde.Star.objects.filter(id__in=pending, solar_system__isnull=False)
+                .exclude(solar_system__name="")
+                .values_list("id", "solar_system__name")
+            )
+        return names
     return dict(
         StaticLocationName.objects.filter(
             release=f"{release}:1", location_id__in=ids

@@ -3,17 +3,22 @@ Tests for Material Exchange contract validation system
 """
 
 # Standard Library
+from datetime import timedelta
+from decimal import Decimal
 from types import SimpleNamespace
 from unittest.mock import patch
 
 # Django
 from django.contrib.auth.models import User
 from django.test import TestCase
+from django.utils import timezone
 
 # AA Example App
 # Local
 from indy_hub.models import (
     CachedStructureName,
+    ESIContract,
+    ESIContractItem,
     MaterialExchangeAcceptedLocation,
     MaterialExchangeBuyOrder,
     MaterialExchangeBuyOrderItem,
@@ -26,6 +31,7 @@ from indy_hub.tasks.material_exchange_contracts import (
     _matches_buy_order_criteria_db,
     _matches_sell_order_criteria_db,
     check_completed_material_exchange_contracts,
+    handle_material_exchange_buy_order_created,
     run_material_exchange_cycle,
     validate_material_exchange_buy_orders,
     validate_material_exchange_sell_orders,
@@ -79,6 +85,127 @@ class ContractValidationTestCase(TestCase):
             total_price=3000,
             stock_available_at_creation=1000,
         )
+
+    def _validate_contracts(
+        self, *, stacks=None, suffix="", reward=0, status="outstanding", price_delta=0
+    ):
+        """Validate one cached contract in each direction without a live client."""
+        results = []
+        for is_buy, order, item, validate in (
+            (
+                False,
+                self.sell_order,
+                self.sell_item,
+                validate_material_exchange_sell_orders,
+            ),
+            (
+                True,
+                self.buy_order,
+                self.buy_item,
+                validate_material_exchange_buy_orders,
+            ),
+        ):
+            with self.subTest(order_type="buy" if is_buy else "sell"):
+                cid = 987654321
+                corp_id = self.config.corporation_id
+                contract = ESIContract.objects.create(
+                    contract_id=100 + int(is_buy),
+                    corporation_id=corp_id,
+                    contract_type="item_exchange",
+                    issuer_id=1 if is_buy else cid,
+                    issuer_corporation_id=corp_id,
+                    assignee_id=cid if is_buy else corp_id,
+                    start_location_id=self.config.structure_id,
+                    end_location_id=self.config.structure_id,
+                    status=status,
+                    price=order.total_price + price_delta,
+                    reward=reward,
+                    title=order.order_reference + suffix,
+                    date_issued=timezone.now(),
+                    date_expired=timezone.now() + timedelta(days=30),
+                )
+                rows = stacks(item.quantity) if stacks else [(34, item.quantity, True)]
+                for index, (type_id, qty, included) in enumerate(rows):
+                    ESIContractItem.objects.create(
+                        contract=contract,
+                        record_id=index + 1,
+                        type_id=type_id,
+                        quantity=qty,
+                        is_included=included,
+                    )
+                with (
+                    patch(
+                        "indy_hub.tasks.material_exchange_contracts._get_user_character_ids",
+                        return_value=[cid],
+                    ),
+                    patch("indy_hub.tasks.material_exchange_contracts.notify_user"),
+                    patch(
+                        "indy_hub.tasks.material_exchange_contracts._notify_material_exchange_admins"
+                    ) as admins,
+                ):
+                    validate()
+                order.refresh_from_db()
+                item.refresh_from_db()
+                results.append((order, item, contract, admins))
+        return results
+
+    def test_outstanding_rejects_extra_requested_items(self):
+        for order, item, _, _admins in self._validate_contracts(
+            stacks=lambda qty: [(34, qty, True), (35, 600, False)]
+        ):
+            self.assertNotEqual(order.status, order.Status.VALIDATED)
+            self.assertIn("Requested", order.notes)
+            self.assertFalse(item.esi_contract_validated)
+
+    def test_outstanding_rejects_reversed_items(self):
+        for order, _, _contract, _admins in self._validate_contracts(
+            stacks=lambda qty: [(34, qty, False)]
+        ):
+            self.assertNotEqual(order.status, order.Status.VALIDATED)
+
+    def test_outstanding_matches_split_stacks_and_updates_lines(self):
+        for order, item, contract, _admins in self._validate_contracts(
+            stacks=lambda qty: [(34, 100, True), (34, qty - 100, True)]
+        ):
+            self.assertEqual(order.status, order.Status.VALIDATED)
+            self.assertEqual(item.esi_contract_id, contract.pk)
+            self.assertTrue(item.esi_contract_validated)
+            self.assertEqual(
+                item.esi_validation_checked_at, order.contract_validated_at
+            )
+
+    def test_outstanding_rejects_additional_reward(self):
+        for order, _, _contract, _admins in self._validate_contracts(reward=100):
+            self.assertNotEqual(order.status, order.Status.VALIDATED)
+            self.assertIn("reward", order.notes)
+
+    def test_outstanding_rejects_price_one_cent_short(self):
+        for order, _, _contract, _admins in self._validate_contracts(
+            price_delta=Decimal("-0.01")
+        ):
+            self.assertNotEqual(order.status, order.Status.VALIDATED)
+            self.assertIn(".99", order.notes)
+
+    def test_outstanding_requires_exact_order_reference(self):
+        for order, _, _contract, _admins in self._validate_contracts(suffix="90"):
+            self.assertNotEqual(order.status, order.Status.VALIDATED)
+
+    def test_rejected_contract_cannot_validate_an_order(self):
+        for order, _, _contract, _admins in self._validate_contracts(status="rejected"):
+            self.assertNotEqual(order.status, order.Status.VALIDATED)
+
+    def test_validation_and_buy_preview_preserve_fractional_prices(self):
+        for item in (self.sell_item, self.buy_item):
+            item.unit_price = Decimal("0.525")
+            item.total_price = item.quantity * item.unit_price
+            item.save()
+        with patch("indy_hub.tasks.material_exchange_contracts.notify_multi") as admins:
+            handle_material_exchange_buy_order_created(self.buy_order.pk)
+            self.assertIn("0.525 ISK", str(admins.call_args.args[2]))
+        for order, item, _contract, admins in self._validate_contracts():
+            self.assertEqual(order.status, order.Status.VALIDATED)
+            self.assertTrue(item.esi_contract_validated)
+            self.assertIn("0.525 ISK", str(admins.call_args.args[2]))
 
     def test_extract_contract_id(self):
         """Test contract ID extraction from notes"""
@@ -1239,6 +1366,7 @@ class StructureNameMatchingTest(TestCase):
         # but same structure name "C-N4OD - Fountain of Life"
         contract = ESIContract.objects.create(
             contract_id=226598409,
+            status="outstanding",
             corporation_id=self.config.corporation_id,
             contract_type="item_exchange",
             issuer_id=seller_char_id,
@@ -1294,6 +1422,7 @@ class StructureNameMatchingTest(TestCase):
         # Create contract with matching structure ID
         contract = ESIContract.objects.create(
             contract_id=226598410,
+            status="outstanding",
             corporation_id=self.config.corporation_id,
             contract_type="item_exchange",
             issuer_id=seller_char_id,

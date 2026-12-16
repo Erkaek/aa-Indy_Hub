@@ -357,7 +357,7 @@
                                         min="-100"
                                         max="100"
                                         inputmode="decimal"
-                                        value="{{ config.sell_markup_percent|default_if_none:'0'|floatformat:'-2' }}">
+                                        value="{{ config.sell_markup_percent|default_if_none:'0'|floatformat:'-2u' }}">
                                     <span class="input-group-text">%</span>
                                 </div>
                                 <label class="form-label fw-semibold">{% trans "Base Price" %}</label>
@@ -399,9 +399,9 @@
                                         class="form-control form-control-sm"
                                         step="0.01"
                                         min="-100"
-                                        max="1000"
+                                        max="999.99"
                                         inputmode="decimal"
-                                        value="{{ config.buy_markup_percent|default_if_none:'5'|floatformat:'-2' }}">
+                                        value="{{ config.buy_markup_percent|default_if_none:'5'|floatformat:'-2u' }}">
                                     <span class="input-group-text">%</span>
                                 </div>
                                 <label class="form-label fw-semibold">{% trans "Base Price" %}</label>
@@ -626,7 +626,7 @@
 
                     <div class="d-flex flex-wrap gap-2 mt-2 justify-content-end">
                     {% if config %}
-                    <button type="submit" class="btn btn-outline-danger btn-sm" name="delete_config" value="1" onclick="return confirm('{% trans "Delete this configuration?" %}');">
+                    <button type="submit" class="btn btn-outline-danger btn-sm" name="delete_config" value="1" onclick="return confirm('{{ _("Delete this configuration?")|escapejs }}');">
                         <i class="fas fa-trash-alt me-2"></i>{% trans "Delete Configuration" %}
                     </button>
                     {% endif %}
@@ -712,13 +712,13 @@ document.addEventListener('DOMContentLoaded', function() {
                 <div class="d-flex flex-column gap-1">
                     <div class="fw-semibold">
                         ${location.structure_name || `Structure ${location.structure_id}`}
-                        ${index === 0 ? '<span class="badge bg-primary ms-2">{% trans "Primary" %}</span>' : ''}
+                        ${index === 0 ? '<span class="badge bg-primary ms-2">{{ _("Primary")|escapejs }}</span>' : ''}
                     </div>
                     <div class="small text-muted">${getHangarLabel(location.hangar_division)} · ${location.structure_id}</div>
                 </div>
                 <div class="d-flex flex-wrap gap-2">
-                    ${index > 0 ? `<button type="button" class="btn btn-outline-secondary btn-sm" data-action="make-primary" data-index="${index}">{% trans "Make Primary" %}</button>` : ''}
-                    <button type="button" class="btn btn-outline-danger btn-sm" data-action="remove-location" data-index="${index}">{% trans "Remove" %}</button>
+                    ${index > 0 ? `<button type="button" class="btn btn-outline-secondary btn-sm" data-action="make-primary" data-index="${index}">{{ _("Make Primary")|escapejs }}</button>` : ''}
+                    <button type="button" class="btn btn-outline-danger btn-sm" data-action="remove-location" data-index="${index}">{{ _("Remove")|escapejs }}</button>
                 </div>
             `;
             acceptedLocationsList.appendChild(row);
@@ -762,8 +762,8 @@ document.addEventListener('DOMContentLoaded', function() {
         if (!configDataReady || hangarSelect.disabled || divisionScopeMissing || acceptedLocations.length === 0) {
             submitBtn.disabled = true;
             submitBtn.title = acceptedLocations.length === 0
-                ? "{% trans 'Add at least one accepted location before saving' %}"
-                : "{% trans 'Please add a divisions token to save configuration' %}";
+                ? "{{ _('Add at least one accepted location before saving')|escapejs }}"
+                : "{{ _('Please add a divisions token to save configuration')|escapejs }}";
         } else {
             submitBtn.disabled = false;
             submitBtn.title = "";
@@ -775,7 +775,7 @@ document.addEventListener('DOMContentLoaded', function() {
 
         // If scope is missing, block selection and prompt for token
         if (divisionScopeMissing) {
-            hangarSelect.innerHTML = '<option value="">{% trans "Add divisions token to load hangars" %}</option>';
+            hangarSelect.innerHTML = '<option value="">{{ _("Add divisions token to load hangars")|escapejs }}</option>';
             hangarSelect.disabled = true;
             if (divisionScopeMissingNotice) {
                 divisionScopeMissingNotice.classList.remove('d-none');
@@ -829,13 +829,13 @@ document.addEventListener('DOMContentLoaded', function() {
         const prevHangar = preserveSelection ? (hangarSelect.value || savedHangarDivision) : '';
 
         if (!corpId) {
-            structureSelect.innerHTML = '<option value="">{% trans "Select corporation first..." %}</option>';
+            structureSelect.innerHTML = '<option value="">{{ _("Select corporation first...")|escapejs }}</option>';
             rebuildHangarOptions('');
             updateSubmitButton();
             return;
         }
 
-        structureSelect.innerHTML = '<option value="">{% trans "Loading structures..." %}</option>';
+        structureSelect.innerHTML = '<option value="">{{ _("Loading structures...")|escapejs }}</option>';
         structureSelect.disabled = true;
 
         const timeout = setTimeout(() => controller.abort(), 30000);
@@ -851,7 +851,7 @@ document.addEventListener('DOMContentLoaded', function() {
                 configDataReady = !data.authorization_required;
                 configDataStatus.textContent = '';
                 configDataRetry.classList.add('d-none');
-                structureSelect.innerHTML = '<option value="">{% trans "Select a structure..." %}</option>';
+                structureSelect.innerHTML = '<option value="">{{ _("Select a structure...")|escapejs }}</option>';
 
                 if (data.hangar_divisions) {
                     hangarDivisions = data.hangar_divisions;
@@ -926,10 +926,10 @@ document.addEventListener('DOMContentLoaded', function() {
             .catch(error => {
                 if (structureRequest !== controller) return;
                 configDataReady = false;
-                configDataStatus.textContent = '{% trans "Unable to load hangars. Your changes have been kept. Please try again." %}';
+                configDataStatus.textContent = '{{ _("Unable to load hangars. Your changes have been kept. Please try again.")|escapejs }}';
                 configDataRetry.classList.remove('d-none');
                 console.error('Error fetching structures:', error);
-                structureSelect.innerHTML = '<option value="">{% trans "Error loading structures" %}</option>';
+                structureSelect.innerHTML = '<option value="">{{ _("Error loading structures")|escapejs }}</option>';
                 if (prevStructure) {
                     const previousOption = new Option(structureName.value || `Structure ${prevStructure}`, prevStructure);
                     previousOption.setAttribute('data-name', structureName.value || '');
@@ -946,7 +946,7 @@ document.addEventListener('DOMContentLoaded', function() {
     if (addAcceptedLocationBtn) {
         addAcceptedLocationBtn.addEventListener('click', function() {
             if (!structureSelect.value || !hangarSelect.value) {
-                alert('{% trans "Select a structure and hangar before adding a location." %}');
+                alert('{{ _("Select a structure and hangar before adding a location.")|escapejs }}');
                 return;
             }
 
@@ -960,7 +960,7 @@ document.addEventListener('DOMContentLoaded', function() {
                 && parseInt(location.hangar_division, 10) === nextLocation.hangar_division
             ));
             if (exists) {
-                alert('{% trans "This accepted location is already in the list." %}');
+                alert('{{ _("This accepted location is already in the list.")|escapejs }}');
                 return;
             }
 
@@ -1023,10 +1023,10 @@ document.addEventListener('DOMContentLoaded', function() {
             corpSelect.replaceChildren(placeholder, ...options);
             corpSelect.value = selected;
             if (selected) fetchStructures(selected, true);
-            else configDataStatus.textContent = data.corporations.length ? '' : '{% trans "No corporations found. Add ESI tokens in the ESI tab." %}';
+            else configDataStatus.textContent = data.corporations.length ? '' : '{{ _("No corporations found. Add ESI tokens in the ESI tab.")|escapejs }}';
             configDataRetry.classList.add('d-none');
         } catch (error) {
-            configDataStatus.textContent = '{% trans "Unable to load corporations. Your changes have been kept. Please try again." %}';
+            configDataStatus.textContent = '{{ _("Unable to load corporations. Your changes have been kept. Please try again.")|escapejs }}';
             configDataRetry.classList.remove('d-none');
         } finally {
             clearTimeout(timeout);
@@ -1056,11 +1056,11 @@ function validateForm() {
     }
 
     if (hangarSelect.disabled) {
-        alert('{% trans "Please add a divisions token and select a hangar division before saving." %}');
+        alert('{{ _("Please add a divisions token and select a hangar division before saving.")|escapejs }}');
         return false;
     }
     if (!acceptedLocations.length) {
-        alert('{% trans "Add at least one accepted location before saving." %}');
+        alert('{{ _("Add at least one accepted location before saving.")|escapejs }}');
         return false;
     }
     return true;
@@ -1275,7 +1275,7 @@ document.addEventListener('DOMContentLoaded', function() {
 
         refreshBtn.disabled = true;
         refreshStatus.style.display = 'block';
-        refreshStatusText.textContent = '{% trans "Refreshing assets..." %}';
+        refreshStatusText.textContent = '{{ _("Refreshing assets...")|escapejs }}';
         refreshStatusText.className = 'text-info';
 
         const progressBar = document.getElementById('progressBar');
@@ -1303,7 +1303,7 @@ document.addEventListener('DOMContentLoaded', function() {
         .then(response => response.json())
         .then(data => {
             if (data.success) {
-                refreshStatusText.textContent = '{% trans "Task started. Waiting for completion..." %}';
+                refreshStatusText.textContent = '{{ _("Task started. Waiting for completion...")|escapejs }}';
                 refreshStatusText.className = 'text-info';
 
                 // Poll for task completion
@@ -1315,7 +1315,7 @@ document.addEventListener('DOMContentLoaded', function() {
                 const checkStatus = () => {
                     attempts++;
                     if (attempts > maxAttempts) {
-                        throw new Error('{% trans "Task took too long to complete" %}');
+                        throw new Error('{{ _("Task took too long to complete")|escapejs }}');
                     }
 
                     return fetch(`/indy_hub/material-exchange/api/refresh-status/${taskId}/?corp_id=${corpId}`, {
@@ -1350,7 +1350,7 @@ document.addEventListener('DOMContentLoaded', function() {
                             });
                         } else if (statusData.status === 'success') {
                             // Task complete!
-                            refreshStatusText.textContent = '{% trans "Task complete! Loading structures..." %}';
+                            refreshStatusText.textContent = '{{ _("Task complete! Loading structures...")|escapejs }}';
                             refreshStatusText.className = 'text-success';
                             if (progressBar) {
                                 progressBar.style.display = 'block';
@@ -1361,9 +1361,9 @@ document.addEventListener('DOMContentLoaded', function() {
                             }
                             return true;
                         } else if (statusData.status === 'failure') {
-                            throw new Error(statusData.error || '{% trans "Task failed" %}');
+                            throw new Error(statusData.error || '{{ _("Task failed")|escapejs }}');
                         } else {
-                            throw new Error('{% trans "Unknown task status" %}');
+                            throw new Error('{{ _("Unknown task status")|escapejs }}');
                         }
                     });
                 };
@@ -1379,7 +1379,7 @@ document.addEventListener('DOMContentLoaded', function() {
                     .then(r => r.json())
                     .then(structData => {
                         // Update structure select
-                        structureSelect.innerHTML = '<option value="">{% trans "Select a structure..." %}</option>';
+                        structureSelect.innerHTML = '<option value="">{{ _("Select a structure...")|escapejs }}</option>';
                         structData.structures.forEach(struct => {
                             const option = document.createElement('option');
                             option.value = struct.id;
@@ -1389,7 +1389,7 @@ document.addEventListener('DOMContentLoaded', function() {
                             structureSelect.appendChild(option);
                         });
 
-                        refreshStatusText.textContent = '{% trans "Done! Structures loaded." %}';
+                        refreshStatusText.textContent = '{{ _("Done! Structures loaded.")|escapejs }}';
                         setTimeout(() => {
                             refreshStatus.style.display = 'none';
                             refreshBtn.disabled = false;
@@ -1397,12 +1397,12 @@ document.addEventListener('DOMContentLoaded', function() {
                     });
                 });
             } else {
-                throw new Error(data.error || '{% trans "Failed to refresh assets" %}');
+                throw new Error(data.error || '{{ _("Failed to refresh assets")|escapejs }}');
             }
         })
         .catch(err => {
             console.error('Error:', err);
-            refreshStatusText.textContent = err.message || '{% trans "Error refreshing assets" %}';
+            refreshStatusText.textContent = err.message || '{{ _("Error refreshing assets")|escapejs }}';
             refreshStatusText.className = 'text-danger';
             setTimeout(() => {
                 refreshStatus.style.display = 'none';

@@ -11,6 +11,10 @@ from unittest.mock import patch
 from django.contrib.auth.models import User
 from django.test import TestCase
 
+# Alliance Auth
+from allianceauth.authentication.models import CharacterOwnership
+from allianceauth.eveonline.models import EveCharacter
+
 # AA Example App
 from indy_hub.models import CharacterRoles, IndustryStructure
 from indy_hub.services.esi_client import ESIClientError, ESIForbiddenError
@@ -51,9 +55,9 @@ class IndustryStructureSyncServiceTests(TestCase):
         )
 
         mock_get_structure_scope_tokens.return_value = [
-            SimpleNamespace(character_id=1001),
-            SimpleNamespace(character_id=1002),
-            SimpleNamespace(character_id=2001),
+            SimpleNamespace(character_id=1001, user_id=owner.pk),
+            SimpleNamespace(character_id=1002, user_id=owner.pk),
+            SimpleNamespace(character_id=2001, user_id=owner.pk),
         ]
 
         character_map = {
@@ -73,6 +77,14 @@ class IndustryStructureSyncServiceTests(TestCase):
                 corporation_ticker="BETA",
             ),
         }
+
+        for cid, corporation in character_map.items():
+            character = EveCharacter.objects.create(
+                character_id=cid, character_name=f"Pilot {cid}", **vars(corporation)
+            )
+            CharacterOwnership.objects.create(
+                user=owner, character=character, owner_hash=f"owner-{cid}"
+            )
 
         def _resolve_character(cid: int):
             return character_map[int(cid)]

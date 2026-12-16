@@ -4,6 +4,7 @@ from __future__ import annotations
 import re
 from collections import Counter
 from collections.abc import Iterable
+from decimal import Decimal
 
 CONTRACT_EXPORT_LABELS = [
     "Contract Type",
@@ -68,18 +69,35 @@ def parse_contract_export(raw_text: str) -> dict[str, str]:
     return fields
 
 
-def parse_isk_amount(raw_value: str | None) -> int | None:
-    """Parse the first ISK amount from a copied contract line."""
+def _integer_digits(value: str) -> str | None:
+    """Accept ungrouped digits or consistent three-digit groups."""
+    if re.fullmatch(r"[0-9]{1,20}", value):
+        return value
+    if re.fullmatch(r"[1-9][0-9]{0,2}([., ])[0-9]{3}(?:\1[0-9]{3}){0,5}", value):
+        return re.sub(r"[., ]", "", value)
+    return None
+
+
+def parse_isk_amount(raw_value: str | None) -> Decimal | None:
+    """Read an ISK amount without treating cents as thousands or dropping signs."""
 
     value = collapse_whitespace(raw_value)
     if not value:
         return None
 
-    head = value.split("ISK", 1)[0]
-    digits = re.sub(r"[^0-9]", "", head)
-    if not digits:
+    match = re.fullmatch(r"([0-9][0-9., ]*?)(?:\s*ISK(?:\s*\([^()]*\))?)?", value, re.I)
+    if not match:
         return None
-    return int(digits)
+    number = match[1]
+    cents = re.search(r"([.,])([0-9]{1,2})$", number)
+    if cents:
+        number = number[: cents.start()]
+        if cents[1] in number:
+            return None
+    digits = _integer_digits(number)
+    if digits is None:
+        return None
+    return Decimal(f"{digits}.{cents[2]}" if cents else digits)
 
 
 def parse_contract_items(raw_value: str | None) -> tuple[Counter[str], dict[str, str]]:
@@ -90,14 +108,17 @@ def parse_contract_items(raw_value: str | None) -> tuple[Counter[str], dict[str,
     labels: dict[str, str] = {}
 
     while remaining:
-        match = re.search(r"\s+x\s+(\d+)", remaining)
+        # A following name such as "100MN Afterburner" isn't a thousands group.
+        match = re.search(r"\s+x\s+([0-9]+(?:[., ][0-9]{3})*)(?=[ ,;]|$)", remaining)
         if not match:
-            break
+            # Never validate just the well-formed prefix of a pasted item list.
+            return Counter(), {}
 
         name = collapse_whitespace(remaining[: match.start()])
-        quantity = int(match.group(1))
-        if not name:
-            break
+        digits = _integer_digits(match[1])
+        if not name or not digits or int(digits) == 0:
+            return Counter(), {}
+        quantity = int(digits)
 
         key = normalize_text(name)
         items[key] += quantity

@@ -53,9 +53,23 @@ Entries should stay short and grouped by meaningful outcomes. Each release shoul
 
 ### Fixed
 
+- Craft project cards and tracking now use the saved fit quantities, purchases and applied stock. Buying an output or covering it from stock hides its production target without losing linked jobs. Job counts update when progress changes.
+
+- The blueprint catalogue retains filters and page size. Copy requests distinguish active work from delivered requests and identify who made or accepted an offer.
+
+- Project selection controls and table headers now align on desktop and mobile. Craft tables fit narrow screens without horizontal overflow.
+
 - Material Exchange keeps fractional prices through purchases, manual sales and paste imports in every language. Order totals round up once, after all lines are added. Migration `0120` preserves up to six decimals in order and transaction records.
 
-- Craft saves stock allocations, location filters and per-fit revenue changes even when they are the only edits. Reopening a project restores these settings.
+- Craft saves isolated changes to stock, location filters, per-fit and total revenue, manual price resets, blueprint presets and production decisions. Switching back to production also restores intermediate recipes hidden by a previous bulk purchase decision.
+
+- Material Exchange checks the exact contract reference, both sides of the exchange and the combined quantity of each item across stacks. Contract previews retain fractional prices, and financial reports sum the amounts charged per order.
+
+- Material Exchange preserves decimal margins when saving a translated configuration. Translated prompts no longer interrupt the loading of corporations and hangars.
+
+- Corporation role checks require a fresh snapshot for the current character owner and corporation. An unchanged response cannot renew an expired role.
+
+- Industrial qualification records its result independently of station name downloads. ZIP installations can resolve names from local SDE records without a REST release.
 
 - The planner and favorites now respect the registry’s visibility rules for personal structures. Saved projects refresh their facility options without replacing their recipes.
 

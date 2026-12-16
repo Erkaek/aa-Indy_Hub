@@ -1442,7 +1442,7 @@ html[data-theme="darkly"] .projects-bulk-delete-toolbar {
     cursor: pointer;
 }
 
-.projects-delete-cell {
+.registry-table .projects-delete-cell {
     display: none;
 }
 

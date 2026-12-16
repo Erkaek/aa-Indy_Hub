@@ -1,7 +1,8 @@
 {% load i18n %}
 {% load humanize %}
 {% with status=project.status progress=project.activity_progress|default_if_none:None summary=project.summary|default_if_none:None %}
-<tr class="registry-row registry-row--{{ status }}" data-project-id="{{ project.id }}">
+<tr class="registry-row registry-row--{{ status }}" data-project-id="{{ project.id }}"
+    data-running-count="{{ progress.in_progress_count|default:0|stringformat:'d' }}">
     <td class="col-select projects-delete-cell">
         <div class="projects-row-select">
             <input
@@ -73,13 +74,11 @@
                     <strong>{{ project.plan_buy_lines|intcomma }}</strong>
                     <span class="plan-tag__label">{% trans "buy" %}</span>
                 </span>
-                {% if progress.in_progress_count %}
-                <span class="plan-tag plan-tag--running" title="{% trans 'Industry jobs currently running' %}">
+                <span class="plan-tag plan-tag--running{% if not progress.in_progress_count %} d-none{% endif %}" title="{% trans 'Industry jobs currently running' %}">
                     <i class="fas fa-fire"></i>
                     <strong>{{ progress.in_progress_count }}</strong>
                     <span class="plan-tag__label">{% trans "running" %}</span>
                 </span>
-                {% endif %}
             </div>
             {% if progress.total_count %}
             <button
