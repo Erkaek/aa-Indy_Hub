@@ -170,15 +170,33 @@ def _archive_evidence(path, build):
 
 def check_installed_industry_rules(*, archive=None, force=False):
     """Qualify current unknown builds with a DB lease and a durable retry deadline."""
+    result = _qualify_industry_builds(archive=archive, force=force)
+    if archive is None:
+        # Location data is independent of Dogma. Finish recording the industrial
+        # result before attempting the optional, separately locked downloads.
+        # AA Example App
+        from indy_hub.services.static_locations import sync_static_location_names
+
+        try:
+            sync_static_location_names()
+        except (
+            requests.RequestException,
+            OSError,
+            ValueError,
+            KeyError,
+            TypeError,
+        ) as exc:
+            logger.warning(
+                "Static location refresh failed, will retry next check: %s", exc
+            )
+    return result
+
+
+def _qualify_industry_builds(*, archive, force):
     # Local import avoids the calculation module's reciprocal evidence reader.
     # AA Example App
     from indy_hub.services.industry_structures import _get_industry_sde_sections
 
-    if archive is None:
-        # AA Example App
-        from indy_hub.services.static_locations import sync_static_location_names
-
-        sync_static_location_names()
     rows = _get_industry_sde_sections()
     signature, builds = qualification_context(rows)
     present = {row[0] for row in rows if row[1] is not None}

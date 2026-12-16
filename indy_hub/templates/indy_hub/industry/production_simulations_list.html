@@ -8,7 +8,7 @@
 {% block extra_css %}
 <link rel="stylesheet" href="{% static 'indy_hub/css/page_headers.css' %}">
 <link rel="stylesheet" href="{% static 'indy_hub/css/blueprints.css' %}">
-<link rel="stylesheet" href="{% static 'indy_hub/css/simulations.css' %}?v=20260524-projects-plan-counters">
+<link rel="stylesheet" href="{% static 'indy_hub/css/simulations.css' %}?v=20261216-projects">
 {% endblock extra_css %}
 
 {% block content %}
@@ -77,13 +77,11 @@
             <strong>{{ project_stats.buy_lines|intcomma }}</strong>
             <span>{% trans "buy lines planned" %}</span>
         </span>
-        {% if project_stats.in_prod_jobs %}
-        <span class="registry-summary__chip registry-summary__chip--running">
+        <span class="registry-summary__chip registry-summary__chip--running{% if not project_stats.in_prod_jobs %} d-none{% endif %}">
             <i class="fas fa-fire"></i>
             <strong>{{ project_stats.in_prod_jobs|intcomma }}</strong>
             <span>{% trans "jobs running" %}</span>
         </span>
-        {% endif %}
     </div>
 
     <form method="post" action="{% url 'indy_hub:production_simulations_list' %}" id="projectsBulkDeleteForm" class="projects-bulk-delete-form">
@@ -122,7 +120,7 @@
             <table class="registry-table">
                 <thead>
                     <tr>
-                        <th class="col-select"></th>
+                        <th class="col-select projects-delete-cell"></th>
                         <th class="col-status">{% trans "Status" %}</th>
                         <th class="col-name">{% trans "Project" %}</th>
                         <th class="col-scope">{% trans "Scope" %}</th>
@@ -157,7 +155,7 @@
             <table class="registry-table">
                 <thead>
                     <tr>
-                        <th class="col-select"></th>
+                        <th class="col-select projects-delete-cell"></th>
                         <th class="col-status">{% trans "Status" %}</th>
                         <th class="col-name">{% trans "Project" %}</th>
                         <th class="col-scope">{% trans "Scope" %}</th>
@@ -194,7 +192,7 @@
                 <table class="registry-table">
                     <thead>
                         <tr>
-                            <th class="col-select"></th>
+                            <th class="col-select projects-delete-cell"></th>
                             <th class="col-status">{% trans "Status" %}</th>
                             <th class="col-name">{% trans "Project" %}</th>
                             <th class="col-scope">{% trans "Scope" %}</th>
@@ -320,5 +318,5 @@ Warp Disruptor II x2' %}"></textarea>
 {% endblock content %}
 
 {% block extra_javascript %}
-<script src="{% static 'indy_hub/js/production_projects.js' %}?v=20260425-progress-modal-refresh2"></script>
+<script src="{% static 'indy_hub/js/production_projects.js' %}?v=20261216-projects"></script>
 {% endblock extra_javascript %}

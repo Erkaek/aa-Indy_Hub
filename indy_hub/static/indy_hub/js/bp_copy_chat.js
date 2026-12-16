@@ -164,6 +164,32 @@
         return null;
     }
 
+    function syncBuyerMetrics(panel, decision) {
+        // A single chat cannot determine the status of a multi-offer request.
+        var previous = panel.dataset.copyBuyerState;
+        if (!previous || !decision) {
+            return;
+        }
+        var next = decision.state === "waiting_on_seller" ? "waiting_on_builder" : decision.state;
+        var states = ["waiting_on_builder", "waiting_on_you"];
+        if (previous === next || !states.includes(previous) || !states.includes(next)) {
+            return;
+        }
+        var waiting = document.querySelector('[data-copy-metric="open"]');
+        var action = document.querySelector('[data-copy-metric="action_required"]');
+        if (!waiting || !action) {
+            return;
+        }
+        var delta = next === "waiting_on_builder" ? 1 : -1;
+        var waitingCount = Number(waiting.textContent) + delta;
+        var actionCount = Number(action.textContent) - delta;
+        if (waitingCount >= 0 && actionCount >= 0) {
+            waiting.textContent = String(waitingCount);
+            action.textContent = String(actionCount);
+            panel.dataset.copyBuyerState = next;
+        }
+    }
+
     function syncRequestActionPanels(detail) {
         if (!detail || !detail.requestId) {
             return;
@@ -181,6 +207,16 @@
         }
 
         var decision = detail.decision || null;
+        if (decision && decision.request_status && /^\d+$/.test(requestId)) {
+            document.querySelectorAll('[data-copy-status-label="' + requestId + '"]')
+                .forEach(function (element) {
+                    element.textContent = decision.request_status;
+                });
+            document.querySelectorAll('[data-copy-status-hint="' + requestId + '"]')
+                .forEach(function (element) {
+                    element.textContent = decision.status_label;
+                });
+        }
         var hasCurrentAmount = Boolean(
             decision && decision.current_amount_display
         );
@@ -190,12 +226,13 @@
                     (decision.accepted_by_buyer && decision.accepted_by_seller))
         );
         var noteText = decision
-            ? [decision.status_label, decision.hint_label]
+            ? [decision.request_status ? "" : decision.status_label, decision.hint_label]
                 .filter(Boolean)
                 .join(" ")
             : "";
 
         panels.forEach(function (panel) {
+            syncBuyerMetrics(panel, decision);
             var offerActionsEl = panel.querySelector("[data-request-offer-actions]");
             var negotiationActionsEl = panel.querySelector(
                 "[data-request-negotiation-actions]"

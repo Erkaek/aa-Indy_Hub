@@ -12,7 +12,6 @@ from celery import shared_task
 
 # Django
 from django.contrib.auth import get_user_model
-from django.db.models import Exists, OuterRef
 from django.utils import timezone
 
 # Alliance Auth
@@ -25,6 +24,7 @@ from ..app_settings import ROLE_SNAPSHOT_STALE_HOURS
 
 # Indy Hub
 from ..models import CharacterRoles
+from ..services.corporation_roles import fresh_role_snapshots as _fresh_role_snapshots
 from ..services.esi_client import (
     ESIClientError,
     ESIForbiddenError,
@@ -54,19 +54,6 @@ def _coerce_role_list(value: object) -> list[str]:
     if isinstance(value, (list, tuple)):
         return [str(item) for item in value if item]
     return []
-
-
-def _fresh_role_snapshots(*, now, stale_hours=ROLE_SNAPSHOT_STALE_HOURS):
-    """Fresh roles must still belong to the current owner and corporation."""
-    current_ownership = CharacterOwnership.objects.filter(
-        user_id=OuterRef("owner_user_id"),
-        character__character_id=OuterRef("character_id"),
-        character__corporation_id=OuterRef("corporation_id"),
-    )
-    return CharacterRoles.objects.filter(
-        Exists(current_ownership),
-        last_updated__gt=now - timedelta(hours=stale_hours),
-    )
 
 
 @shared_task

@@ -5,6 +5,7 @@ Handles ESI contract checking, validation, and PM notifications for sell/buy ord
 
 # Standard Library
 import re
+from collections import Counter
 from datetime import timedelta
 from decimal import Decimal, InvalidOperation
 
@@ -64,10 +65,41 @@ from indy_hub.services.material_exchange_contract_helpers import (
 from indy_hub.utils.analytics import emit_analytics_event
 from indy_hub.utils.db_retry import update_or_create_with_mysql_retry
 from indy_hub.utils.eve import get_type_name
+from indy_hub.utils.material_exchange_contract_check import normalize_text
+from indy_hub.utils.material_exchange_pricing import exchange_price_text
 
 logger = get_extension_logger(__name__)
 
 _is_transient_esi_error = is_transient_esi_error
+_FINISHED_CONTRACT_STATUSES = {"finished", "finished_issuer", "finished_contractor"}
+_MATCHABLE_CONTRACT_STATUSES = {
+    "outstanding",
+    "in_progress",
+} | _FINISHED_CONTRACT_STATUSES
+
+
+def _format_exchange_price(value: Decimal) -> str:
+    whole, fraction = exchange_price_text(value).split(".")
+    return f"{int(whole):,}.{fraction}"
+
+
+def _save_validated_contract(order):
+    """Keep the per-line status displayed on the detail page in sync with the order."""
+    with transaction.atomic():
+        order.save(
+            update_fields=[
+                "status",
+                "esi_contract_id",
+                "contract_validated_at",
+                "notes",
+                "updated_at",
+            ]
+        )
+        order.items.update(
+            esi_contract_id=order.esi_contract_id,
+            esi_contract_validated=True,
+            esi_validation_checked_at=order.contract_validated_at,
+        )
 
 
 def _log_contract_cache_status_for_validation_skip(corporation_id: int) -> None:
@@ -690,7 +722,7 @@ def _validate_sell_order_from_db(config, order, contracts):
         getattr(config, "notify_admins_on_sell_anomaly", True)
     )
     location_summary = _get_config_location_summary(config)
-    finished_statuses = {"finished", "finished_issuer", "finished_contractor"}
+    finished_statuses = _FINISHED_CONTRACT_STATUSES
     rejected_statuses = {"cancelled", "rejected", "failed", "expired", "deleted"}
 
     def _set_sell_order_validated(*, contract_id: int, contract_price, override: bool):
@@ -714,15 +746,7 @@ def _validate_sell_order_from_db(config, order, contracts):
                 f"Contract validated: {contract_id} @ {order.total_price:,.0f} ISK"
             )
 
-        order.save(
-            update_fields=[
-                "status",
-                "esi_contract_id",
-                "contract_validated_at",
-                "notes",
-                "updated_at",
-            ]
-        )
+        _save_validated_contract(order)
 
         if override:
             notify_user(
@@ -882,11 +906,12 @@ def _validate_sell_order_from_db(config, order, contracts):
         return
 
     items_list = "\n".join(
-        f"- {item.type_name}: {item.quantity}x @ {item.unit_price:,.2f} ISK each"
+        f"- {item.type_name}: {item.quantity}x @ {_format_exchange_price(item.unit_price)} ISK each"
         for item in order.items.all()
     )
 
     matching_contract = None
+    rejected_match = None
     last_price_issue: str | None = None
     last_reason: str | None = None
     contract_with_correct_ref_wrong_structure: dict | None = None
@@ -897,7 +922,12 @@ def _validate_sell_order_from_db(config, order, contracts):
     for contract in contracts:
         # Track contracts with correct order reference in title (for better diagnostics)
         title = contract.title or ""
-        has_correct_ref = order_ref in title
+        has_correct_ref = normalize_text(order_ref) == normalize_text(title)
+        if (
+            contract.status not in _MATCHABLE_CONTRACT_STATUSES
+            and contract.status not in rejected_statuses
+        ):
+            continue
 
         # Basic criteria
         criteria_match = _matches_sell_order_criteria_db(
@@ -940,13 +970,15 @@ def _validate_sell_order_from_db(config, order, contracts):
                     "contract_id": contract.contract_id,
                     "price_msg": price_msg,
                     "contract_price": contract.price,
-                    "expected_price": order.total_price,
                     "status": contract.status,
                 }
             continue
 
         # Strict full match (issuer/assignee/location/items/price)
         if has_correct_ref:
+            if contract.status in rejected_statuses:
+                rejected_match = rejected_match or contract
+                continue
             matching_contract = contract
             break
 
@@ -1083,21 +1115,7 @@ def _validate_sell_order_from_db(config, order, contracts):
             f"?next=/indy_hub/material-exchange/%23admin-panel"
         )
 
-        expected_value = contract_with_correct_ref_wrong_price.get("expected_price")
-        contract_value = contract_with_correct_ref_wrong_price.get("contract_price")
-        try:
-            expected_price = (
-                f"{Decimal(str(expected_value)).quantize(Decimal('1')):,.0f} ISK"
-            )
-        except (InvalidOperation, TypeError):
-            expected_price = str(expected_value)
-
-        try:
-            contract_price = (
-                f"{Decimal(str(contract_value)).quantize(Decimal('1')):,.0f} ISK"
-            )
-        except (InvalidOperation, TypeError):
-            contract_price = str(contract_value)
+        price_issue = contract_with_correct_ref_wrong_price["price_msg"]
 
         if anomaly_updated:
             notify_user(
@@ -1107,16 +1125,14 @@ def _validate_sell_order_from_db(config, order, contracts):
                     _(
                         f"Your sell order {order_ref} is in anomaly status.\n\n"
                         f"You submitted contract #{contract_with_correct_ref_wrong_price['contract_id']} with the correct title, but the price does not match the agreed total.\n\n"
-                        f"Expected price: {expected_price}\n"
-                        f"Contract price: {contract_price}\n\n"
+                        f"Contract discrepancy: {price_issue}\n\n"
                         f"You can either create a new contract with the correct price at {location_summary}, or wait for admin review (admins have been notified)."
                     )
                     if notify_admins_on_sell_anomaly
                     else _(
                         f"Your sell order {order_ref} is in anomaly status.\n\n"
                         f"You submitted contract #{contract_with_correct_ref_wrong_price['contract_id']} with the correct title, but the price does not match the agreed total.\n\n"
-                        f"Expected price: {expected_price}\n"
-                        f"Contract price: {contract_price}\n\n"
+                        f"Contract discrepancy: {price_issue}\n\n"
                         f"Please create a new compliant contract with the correct price at {location_summary}."
                     )
                 ),
@@ -1130,7 +1146,7 @@ def _validate_sell_order_from_db(config, order, contracts):
                 _("Material Hub Order Requires Intervention"),
                 _(
                     f"Order {order_ref} requires your intervention.\n"
-                    f"Please contact user {order.seller.username} regarding this anomaly: contract price mismatch."
+                    f"Please contact user {order.seller.username} regarding this anomaly: {price_issue}."
                 ),
                 level="warning",
                 link=admin_link,
@@ -1310,11 +1326,16 @@ def _validate_sell_order_from_db(config, order, contracts):
             title_display,
             order_ref,
         )
+    elif rejected_match:
+        _set_sell_order_anomaly_rejected(
+            contract_id=rejected_match.contract_id,
+            contract_status=rejected_match.status,
+        )
     else:
         # No contract found - only notify if status is changing or notes have significantly changed
         new_notes = (
             "Waiting for matching contract. Please create an item exchange contract with:\n"
-            f"- Title including {order_ref}\n"
+            f"- Exact title: {order_ref}\n"
             f"- Recipient (assignee): {_get_corp_name(config.corporation_id)}\n"
             f"- Location: {location_summary}\n"
             f"- Price: {order.total_price:,.0f} ISK\n"
@@ -1364,7 +1385,7 @@ def _validate_buy_order_from_db(config, order, contracts):
     """Validate a single buy order against cached database contracts."""
 
     order_ref = order.order_reference or f"INDY-{order.id}"
-    finished_statuses = {"finished", "finished_issuer", "finished_contractor"}
+    finished_statuses = _FINISHED_CONTRACT_STATUSES
 
     buyer_character_ids = _get_user_character_ids(order.buyer)
     if not buyer_character_ids:
@@ -1381,7 +1402,7 @@ def _validate_buy_order_from_db(config, order, contracts):
         return
 
     items_list = "\n".join(
-        f"- {item.type_name}: {item.quantity}x @ {item.unit_price:,.2f} ISK each"
+        f"- {item.type_name}: {item.quantity}x @ {_format_exchange_price(item.unit_price)} ISK each"
         for item in order.items.all()
     )
 
@@ -1421,21 +1442,7 @@ def _validate_buy_order_from_db(config, order, contracts):
                 f"{contract.price:,.0f} ISK"
             )
 
-        order.save(
-            update_fields=[
-                "status",
-                "esi_contract_id",
-                "contract_validated_at",
-                "notes",
-                "updated_at",
-            ]
-        )
-
-        order.items.update(
-            esi_contract_id=contract.contract_id,
-            esi_contract_validated=True,
-            esi_validation_checked_at=now,
-        )
+        _save_validated_contract(order)
 
         if override:
             notify_user(
@@ -1516,6 +1523,8 @@ def _validate_buy_order_from_db(config, order, contracts):
         )
 
     for contract in contracts:
+        if contract.status not in _MATCHABLE_CONTRACT_STATUSES:
+            continue
         if (
             MaterialExchangeBuyOrder.objects.filter(
                 esi_contract_id=contract.contract_id
@@ -1526,7 +1535,7 @@ def _validate_buy_order_from_db(config, order, contracts):
             continue
 
         title = contract.title or ""
-        has_correct_ref = order_ref in title
+        has_correct_ref = normalize_text(order_ref) == normalize_text(title)
 
         if not has_correct_ref:
             criteria_match_without_ref = _matches_buy_order_criteria_db(
@@ -1774,39 +1783,31 @@ def _matches_buy_order_criteria_db(contract, order, config, buyer_character_ids)
 
 def _contract_items_match_order_db(contract, order):
     """Check if database contract items exactly match the order items."""
-    # Only validate included items (not requested)
-    included_items = contract.items.filter(is_included=True)
-    if not included_items.exists():
+    items = list(contract.items.all())
+    if not items:
         # Finished contracts may no longer expose items via ESI; allow match
         # based on other criteria (title/location/price) in that case.
-        return contract.status in [
-            "finished",
-            "finished_issuer",
-            "finished_contractor",
-        ]
+        return contract.status in _FINISHED_CONTRACT_STATUSES
 
-    order_items = list(order.items.all())
-
-    if included_items.count() != len(order_items):
-        return False
-
-    # Check each order item has a matching contract item
-    for order_item in order_items:
-        found = included_items.filter(
-            type_id=order_item.type_id, quantity=order_item.quantity
-        ).exists()
-        if not found:
+    # In both directions the issuer offers the ordered items for ISK only.
+    # A single type can be split over several inventory stacks.
+    offered = Counter()
+    for item in items:
+        if not item.is_included or item.quantity <= 0:
             return False
-
-    return True
+        offered[item.type_id] += item.quantity
+    expected = Counter()
+    for item in order.items.all():
+        expected[item.type_id] += item.quantity
+    return offered == expected
 
 
 def _build_items_mismatch_details(contract, order) -> str:
     """Build a human-readable item delta between order and contract included items."""
     order_items = list(order.items.all())
-    included_items = list(contract.items.filter(is_included=True))
+    contract_items = list(contract.items.all())
 
-    if not order_items and not included_items:
+    if not order_items and not contract_items:
         return ""
 
     expected_by_type: dict[int, int] = {}
@@ -1836,11 +1837,15 @@ def _build_items_mismatch_details(contract, order) -> str:
                 type_id, getattr(order_item, "type_name", "")
             )
 
-    for contract_item in included_items:
+    requested_by_type = Counter()
+    for contract_item in contract_items:
         type_id = int(contract_item.type_id)
-        actual_by_type[type_id] = actual_by_type.get(type_id, 0) + int(
-            contract_item.quantity
-        )
+        if contract_item.is_included:
+            actual_by_type[type_id] = actual_by_type.get(type_id, 0) + int(
+                contract_item.quantity
+            )
+        else:
+            requested_by_type[type_id] += contract_item.quantity
         if type_id not in type_names:
             type_names[type_id] = _resolve_type_display_name(type_id)
 
@@ -1863,6 +1868,14 @@ def _build_items_mismatch_details(contract, order) -> str:
         sections.append("Missing:\n" + "\n".join(missing_lines))
     if surplus_lines:
         sections.append("Surplus:\n" + "\n".join(surplus_lines))
+    if requested_by_type:
+        sections.append(
+            "Requested items:\n"
+            + "\n".join(
+                f"- {quantity:,} {type_names[type_id]}"
+                for type_id, quantity in sorted(requested_by_type.items())
+            )
+        )
 
     return "\n\n".join(sections)
 
@@ -1872,12 +1885,15 @@ def _contract_price_matches_db(contract, order) -> tuple[bool, str]:
     try:
         contract_price = Decimal(str(contract.price)).quantize(Decimal("0.01"))
         expected_price = Decimal(str(order.total_price)).quantize(Decimal("0.01"))
+        reward = Decimal(str(contract.reward))
     except (InvalidOperation, TypeError):
         return False, "invalid contract price"
 
+    if reward != 0:
+        return False, f"unexpected reward {reward:,.2f} ISK"
     if contract_price != expected_price:
         return False, (
-            f"price {contract_price:,.0f} ISK vs expected {expected_price:,.0f} ISK"
+            f"price {contract_price:,.2f} ISK vs expected {expected_price:,.2f} ISK"
         )
 
     return True, f"price {contract_price:,.0f} ISK OK"
@@ -1914,7 +1930,7 @@ def handle_material_exchange_buy_order_created(order_id):
     preview_lines = []
     for item in items[:5]:
         preview_lines.append(
-            f"- {item.type_name or item.type_id}: {item.quantity:,}x @ {item.unit_price:,.2f} ISK"
+            f"- {item.type_name or item.type_id}: {item.quantity:,}x @ {_format_exchange_price(item.unit_price)} ISK"
         )
     if len(items) > 5:
         preview_lines.append(_("…"))

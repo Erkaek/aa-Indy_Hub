@@ -16,6 +16,7 @@ __all__ = [
     "close_request_chats",
     "ensure_offer_chat",
     "execute_bp_chat_decision",
+    "proposal_status_label",
     "resolve_chat_viewer_role",
 ]
 
@@ -97,6 +98,35 @@ def close_request_chats(
         chat.close(reason=reason)
 
 
+def proposal_status_label(offer, *, viewer_role, amount_display):
+    """Describe the current price from the viewer's side of the negotiation."""
+    if offer.proposed_amount is None:
+        return ""
+    # Older offers may have only the proposer's implicit acceptance recorded.
+    proposer = getattr(offer, "proposed_by_role", "")
+    if not proposer and offer.accepted_by_seller != offer.accepted_by_buyer:
+        proposer = "seller" if offer.accepted_by_seller else "buyer"
+    if proposer == "seller":
+        message = (
+            _("Builder proposed %(amount)s ISK. Accept it or send a counter-proposal.")
+            if viewer_role == "buyer"
+            else _(
+                "You proposed %(amount)s ISK. Waiting for the buyer to confirm or counter."
+            )
+        )
+    elif proposer == "buyer":
+        message = (
+            _(
+                "You proposed %(amount)s ISK. Waiting for the builder to confirm or counter."
+            )
+            if viewer_role == "buyer"
+            else _("Buyer proposed %(amount)s ISK. Confirm it or counter-propose.")
+        )
+    else:
+        return ""
+    return message % {"amount": amount_display}
+
+
 def build_bp_chat_history_payload(
     *,
     chat,
@@ -147,6 +177,9 @@ def build_bp_chat_history_payload(
         accepted_by_seller = offer.accepted_by_seller
         proposed_amount = offer.proposed_amount
         proposed_amount_display = format_isk_amount_fn(proposed_amount)
+        proposal_label_for_viewer = proposal_status_label(
+            offer, viewer_role=viewer_role, amount_display=proposed_amount_display
+        )
 
         if viewer_role == "buyer":
             viewer_can_accept = bool(proposed_amount) and not accepted_by_buyer
@@ -165,18 +198,14 @@ def build_bp_chat_history_payload(
                 status_tone = "warning"
                 state = "awaiting_seller_proposal"
             elif accepted_by_buyer and not accepted_by_seller:
-                status_label = _(
-                    "You proposed %(amount)s ISK. Waiting for the builder to confirm or counter."
-                ) % {"amount": proposed_amount_display}
+                status_label = proposal_label_for_viewer
                 hint_label = _(
                     "Your price is on the table. The builder can validate it or send back another amount."
                 )
                 status_tone = "warning"
                 state = "waiting_on_seller"
             elif not accepted_by_buyer and accepted_by_seller:
-                status_label = _(
-                    "Builder proposed %(amount)s ISK. Accept it or send a counter-proposal."
-                ) % {"amount": proposed_amount_display}
+                status_label = proposal_label_for_viewer
                 hint_label = _(
                     "If the price works for you, accept it. Otherwise send back the amount you want."
                 )
@@ -208,18 +237,14 @@ def build_bp_chat_history_payload(
                 status_tone = "info"
                 state = "awaiting_seller_proposal"
             elif accepted_by_buyer and not accepted_by_seller:
-                status_label = _(
-                    "Buyer accepted %(amount)s ISK. Confirm it or counter-propose."
-                ) % {"amount": proposed_amount_display}
+                status_label = proposal_label_for_viewer
                 hint_label = _(
                     "You can lock this amount now or keep the negotiation open with a new proposal."
                 )
                 status_tone = "warning"
                 state = "waiting_on_you"
             elif accepted_by_seller and not accepted_by_buyer:
-                status_label = _(
-                    "You proposed %(amount)s ISK. Waiting for the buyer to confirm or counter."
-                ) % {"amount": proposed_amount_display}
+                status_label = proposal_label_for_viewer
                 hint_label = _(
                     "The buyer has your price. They can approve it directly or answer with another amount."
                 )
@@ -251,6 +276,11 @@ def build_bp_chat_history_payload(
             ),
             "current_amount_display": proposed_amount_display,
             "status_label": status_label,
+            "request_status": {
+                "waiting_on_seller": _("Waiting on builder"),
+                "waiting_on_buyer": _("Waiting on buyer"),
+                "waiting_on_you": _("Confirm agreement"),
+            }.get(state, ""),
             "hint_label": hint_label,
             "status_tone": status_tone,
             "state": state,

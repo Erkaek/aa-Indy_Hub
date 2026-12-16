@@ -173,6 +173,38 @@ test('a Buy final product encapsulates all of its inputs', () => {
     assert.deepEqual(cycles(api), {});
 });
 
+test('All produce includes craftable rows hidden by a purchased parent', () => {
+    const { api, context } = createHarness(basicPayload());
+    api.setSwitchState(1, 'buy');
+    api.setSwitchState(2, 'buy');
+    api.setSwitchState(3, 'buy'); // Raw material, never a production decision.
+    const root = { dataset: { userState: 'buy' }, checked: false, getAttribute: () => '1' };
+    context.getDecisionSwitchElements = () => [root];
+    context.document.querySelectorAll = selector => selector.startsWith('#decisionStrategyRows') ? [root] : [];
+    context.refreshTreeSwitchHierarchy = () => {};
+    context.refreshTabsAfterStateChange = async () => {};
+    const start = coreSource.indexOf('function setTreeModeForAll(');
+    const end = coreSource.indexOf('\nlet decisionStrategyPanelPromise', start);
+    vm.runInContext(coreSource.slice(start, end), context);
+    context.setTreeModeForAll('prod');
+    assert.equal(api.getSwitchState(2), 'prod');
+    assert.equal(api.getSwitchState(3), 'buy');
+    assert.equal(cycles(api)[2], 90);
+    assert.deepEqual(quantities(api), { 3: 900 });
+    // Visible exclusions use data-user-state, while descendants can be
+    // entirely absent from the DOM when an ancestor is excluded.
+    root.dataset.userState = 'useless';
+    root.checked = false;
+    api.setSwitchState(1, 'useless');
+    api.setSwitchState(2, 'useless');
+    for (const mode of ['buy', 'prod']) {
+        context.setTreeModeForAll(mode);
+        assert.equal(api.getSwitchState(1), 'useless');
+        assert.equal(api.getSwitchState(2), 'useless');
+        assert.equal(api.getSwitchState(3), 'buy');
+    }
+});
+
 test('Confessor 34318 recipe branch requires 198 engines / 792 raw engines', () => {
     const payload = basicPayload({ quantity: 200, bonus: 1 });
     payload.product_type_id = 34317;

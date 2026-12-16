@@ -2,6 +2,7 @@
 
 # Standard Library
 from decimal import Decimal
+from unittest.mock import patch
 
 # Django
 from django.contrib.auth.models import User
@@ -71,6 +72,58 @@ class MaterialExchangeTransactionRegressionTests(TestCase):
         tx.refresh_from_db()
         self.assertEqual(tx.unit_price, price)
         self.assertEqual(tx.total_price, Decimal("1.071102"))
+
+    def test_finance_sums_charged_orders_once_and_preserves_orphan_snapshots(self):
+        for index in range(2):
+            buy = MaterialExchangeBuyOrder.objects.create(
+                config=self.config, buyer=self.buyer
+            )
+            sell = MaterialExchangeSellOrder.objects.create(
+                config=self.config, seller=self.seller
+            )
+            for order, amount in ((buy, Decimal("0.525")), (sell, Decimal("1.25"))):
+                order.items.create(
+                    type_id=34,
+                    type_name="Tritanium",
+                    quantity=1,
+                    unit_price=amount,
+                    total_price=amount,
+                )
+                # Older linked orders may have no persisted rounded total.
+                if index:
+                    order.update_rounded_total_price()
+                tx, _ = upsert_material_exchange_transaction(order)
+                self.assertEqual(tx.total_price, amount)
+        MaterialExchangeTransaction.objects.create(
+            config=self.config,
+            transaction_type="buy",
+            user=self.buyer,
+            type_id=35,
+            type_name="Pyerite",
+            quantity=1,
+            unit_price=Decimal("3.25"),
+            total_price=Decimal("3.25"),
+        )
+        request = self.factory.get("/")
+        request.user = self.admin
+        with patch("indy_hub.views.material_exchange.render") as render:
+            material_exchange_transactions.__wrapped__.__wrapped__(request)
+            history = render.call_args.args[2]
+            material_exchange_stats_history.__wrapped__.__wrapped__(request)
+            stats = render.call_args.args[2]
+        self.assertCountEqual(
+            [row.order_total_price for row in history["transactions"]],
+            [1, 1, 2, 2, Decimal("3.25")],
+        )
+        for totals in (history["month_stats"], stats):
+            self.assertEqual(totals["total_buy_volume"], Decimal("5.25"))
+            self.assertEqual(totals["total_sell_volume"], Decimal("4"))
+        self.assertEqual(stats["buy_volumes"], [5.25])
+        self.assertEqual(stats["sell_volumes"], [4])
+        self.assertEqual(stats["transaction_counts"], [5])
+        users = {row["username"]: row for row in stats["top_user_stats"]}
+        self.assertEqual(users[self.buyer.username]["net_flow"], Decimal("5.25"))
+        self.assertEqual(users[self.seller.username]["net_flow"], Decimal("-4"))
 
     def test_complete_buy_order_aggregates_multi_item_transaction_once(self):
         MaterialExchangeStock.objects.create(

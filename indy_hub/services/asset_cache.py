@@ -27,7 +27,6 @@ from indy_hub.app_settings import (
     CHAR_ASSET_CACHE_MAX_AGE_MINUTES,
     DIVISION_CACHE_MAX_AGE_MINUTES,
     LOCATION_LOOKUP_BUDGET,
-    ROLE_SNAPSHOT_STALE_HOURS,
     STRUCTURE_NAME_STALE_HOURS,
 )
 
@@ -37,14 +36,18 @@ from indy_hub.models import (
     CachedCorporationAsset,
     CachedCorporationDivision,
     CachedStructureName,
-    CharacterRoles,
 )
+from indy_hub.services.corporation_roles import fresh_role_snapshots
 from indy_hub.services.esi_client import (
     ESIClientError,
     ESIForbiddenError,
     ESITokenError,
     ESIUnmodifiedError,
     shared_client,
+)
+from indy_hub.services.industry_task_helpers import (
+    normalized_roles,
+    roles_from_snapshot,
 )
 from indy_hub.utils.eve import PLACEHOLDER_PREFIX as EVE_PLACEHOLDER_PREFIX
 from indy_hub.utils.eve import (
@@ -70,85 +73,6 @@ PUBLIC_ID_PLACEHOLDER_TTL = timedelta(minutes=15)
 STRUCTURE_NAME_TTL = timedelta(hours=STRUCTURE_NAME_STALE_HOURS)
 
 logger = get_extension_logger(__name__)
-
-
-def _coerce_role_list(value: object) -> list[str]:
-    if isinstance(value, (list, tuple)):
-        return [str(item) for item in value if item]
-    return []
-
-
-def _get_or_fetch_character_roles(
-    character_id: int,
-    *,
-    owner_user=None,
-    corporation_id: int | None = None,
-    allow_fetch: bool = True,
-) -> list[str]:
-    snapshot = CharacterRoles.objects.filter(character_id=character_id).first()
-    snapshot_roles = (
-        [str(role).upper() for role in (snapshot.roles or []) if role]
-        if snapshot
-        else []
-    )
-    now = timezone.now()
-    snapshot_stale = bool(
-        snapshot
-        and (now - snapshot.last_updated) >= timedelta(hours=ROLE_SNAPSHOT_STALE_HOURS)
-    )
-    if snapshot and not snapshot_stale:
-        return snapshot_roles
-
-    if not allow_fetch:
-        return snapshot_roles
-
-    if owner_user is None or corporation_id is None:
-        ownership = (
-            CharacterOwnership.objects.filter(character__character_id=character_id)
-            .select_related("character", "user")
-            .first()
-        )
-        if ownership:
-            owner_user = owner_user or ownership.user
-            corporation_id = corporation_id or getattr(
-                ownership.character, "corporation_id", None
-            )
-
-    try:
-        payload = shared_client.fetch_character_corporation_roles(int(character_id))
-    except Exception as exc:
-        logger.warning(
-            "Failed to fetch roles for character %s: %s",
-            character_id,
-            exc,
-        )
-        return []
-
-    if not isinstance(payload, dict):
-        logger.warning(
-            "Unexpected roles payload for character %s: %s",
-            character_id,
-            type(payload),
-        )
-        return []
-
-    role_payload = {
-        "roles": _coerce_role_list(payload.get("roles")),
-        "roles_at_hq": _coerce_role_list(payload.get("roles_at_hq")),
-        "roles_at_base": _coerce_role_list(payload.get("roles_at_base")),
-        "roles_at_other": _coerce_role_list(payload.get("roles_at_other")),
-    }
-    if owner_user is not None:
-        CharacterRoles.objects.update_or_create(
-            character_id=character_id,
-            defaults={
-                "owner_user": owner_user,
-                "corporation_id": corporation_id,
-                **role_payload,
-            },
-        )
-
-    return [str(role).upper() for role in role_payload["roles"] if role]
 
 
 def build_asset_index_by_item_id(assets: list[dict]) -> dict[int, dict]:
@@ -820,74 +744,39 @@ def resolve_structure_names(
             lacking_director_ids: list[int] = []
             role_snapshot_unavailable_ids: list[int] = []
 
-            # 1. Get user's character IDs
-            user_char_ids = list(
-                CharacterOwnership.objects.filter(user=user).values_list(
-                    "character__character_id", flat=True
-                )
-            )
-
-            if not user_char_ids:
-                logger.debug("No characters found for user %s", user.username)
-
-            # 2. Filter tokens with scope universe.read_structures
-            user_tokens_with_scope = list(
-                Token.objects.filter(character_id__in=user_char_ids)
+            # This fallback only reads current, owned grants and verified roles.
+            # Explicit characters and asset holders have independent access paths.
+            scoped_ids = (
+                Token.objects.filter(user=user)
                 .require_scopes(["esi-universe.read_structures.v1"])
                 .values_list("character_id", flat=True)
+                .distinct()
             )
-
-            fresh_roles_cutoff = timezone.now() - timedelta(
-                hours=ROLE_SNAPSHOT_STALE_HOURS
+            snapshots = fresh_role_snapshots(now=now).filter(
+                owner_user=user, character_id__in=scoped_ids
             )
-            snapshot_roles_by_character: dict[int, set[str]] = {}
-            for snapshot in CharacterRoles.objects.filter(
-                character_id__in=user_tokens_with_scope,
-                corporation_id=corporation_id,
-                last_updated__gte=fresh_roles_cutoff,
-            ):
-                snapshot_roles_by_character[int(snapshot.character_id)] = {
-                    str(role).upper()
-                    for key in (
-                        "roles",
-                        "roles_at_hq",
-                        "roles_at_base",
-                        "roles_at_other",
-                    )
-                    for role in (getattr(snapshot, key, None) or [])
-                    if role
-                }
-
-            # 3. Verify DIRECTOR role for each character to limit candidates
-            for cid in user_tokens_with_scope:
+            if corporation_id is not None:
+                snapshots = snapshots.filter(corporation_id=corporation_id)
+            # Personal resolution has no corporation context for local roles.
+            roles_by_character = {
+                snapshot.character_id: (
+                    roles_from_snapshot(snapshot)
+                    if corporation_id is not None
+                    else normalized_roles(snapshot.roles)
+                )
+                for snapshot in snapshots
+            }
+            for cid in scoped_ids:
                 if cid in candidate_characters:
                     continue
-
-                try:
-                    corp_roles = snapshot_roles_by_character.get(int(cid), set())
-                    if not corp_roles:
-                        corp_roles = set(
-                            _get_or_fetch_character_roles(
-                                int(cid),
-                                owner_user=user,
-                                corporation_id=corporation_id,
-                                allow_fetch=False,
-                            )
-                        )
-
-                    # Accept only DIRECTOR role
-                    if "DIRECTOR" in corp_roles:
-                        candidate_characters.append(int(cid))
-                        director_added_count += 1
-                    elif corp_roles:
-                        lacking_director_ids.append(int(cid))
-                    else:
-                        role_snapshot_unavailable_ids.append(int(cid))
-                except Exception as exc:
-                    logger.warning(
-                        "Failed to check roles for character %s: %s", cid, exc
-                    )
-                    continue
+                corp_roles = roles_by_character.get(cid)
+                if not corp_roles:
+                    role_snapshot_unavailable_ids.append(cid)
+                elif "DIRECTOR" in corp_roles:
+                    candidate_characters.append(cid)
+                    director_added_count += 1
+                else:
+                    lacking_director_ids.append(cid)
 
             if (
                 director_added_count

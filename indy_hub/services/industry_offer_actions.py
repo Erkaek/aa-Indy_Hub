@@ -152,51 +152,33 @@ def finalize_conditional_offer(
     fulfill_queue_url = build_site_url_fn(reverse("indy_hub:bp_copy_fulfill_requests"))
     buyer_requests_url = build_site_url_fn(reverse("indy_hub:bp_copy_my_requests"))
 
-    notify_user_fn(
-        offer.owner,
-        _("Blueprint Copy Request - Buyer Accepted"),
-        _(
-            "%(buyer)s accepted your offer for %(type)s (ME%(me)s, TE%(te)s)%(amount_suffix)s."
+    # Either party may have made the final proposal.
+    agreement = {
+        "type": get_type_name_fn(req.type_id),
+        "me": req.material_efficiency,
+        "te": req.time_efficiency,
+        "amount_suffix": (
+            _(" at %(amount)s ISK")
+            % {"amount": format_isk_amount_fn(offer.proposed_amount)}
+            if offer.proposed_amount is not None
+            else ""
+        ),
+    }
+    for recipient, partner, url, label in (
+        (offer.owner, req.requested_by, fulfill_queue_url, _("Open fulfill queue")),
+        (req.requested_by, offer.owner, buyer_requests_url, _("Review your requests")),
+    ):
+        notify_user_fn(
+            recipient,
+            _("Conditional offer confirmed"),
+            _(
+                "You and %(partner)s agreed on %(type)s (ME%(me)s, TE%(te)s)%(amount_suffix)s."
+            )
+            % {**agreement, "partner": partner.username},
+            "success",
+            link=url,
+            link_label=label,
         )
-        % {
-            "buyer": req.requested_by.username,
-            "type": get_type_name_fn(req.type_id),
-            "me": req.material_efficiency,
-            "te": req.time_efficiency,
-            "amount_suffix": (
-                _(" at %(amount)s ISK")
-                % {"amount": format_isk_amount_fn(offer.proposed_amount)}
-                if offer.proposed_amount is not None
-                else ""
-            ),
-        },
-        "success",
-        link=fulfill_queue_url,
-        link_label=_("Open fulfill queue"),
-    )
-
-    notify_user_fn(
-        req.requested_by,
-        _("Conditional offer confirmed"),
-        _(
-            "%(builder)s confirmed your agreement for %(type)s (ME%(me)s, TE%(te)s)%(amount_suffix)s."
-        )
-        % {
-            "builder": offer.owner.username,
-            "type": get_type_name_fn(req.type_id),
-            "me": req.material_efficiency,
-            "te": req.time_efficiency,
-            "amount_suffix": (
-                _(" at %(amount)s ISK")
-                % {"amount": format_isk_amount_fn(offer.proposed_amount)}
-                if offer.proposed_amount is not None
-                else ""
-            ),
-        },
-        "success",
-        link=buyer_requests_url,
-        link_label=_("Review your requests"),
-    )
 
 
 def mark_offer_buyer_accept(offer: BlueprintCopyOffer, *, finalize_offer_fn) -> bool:

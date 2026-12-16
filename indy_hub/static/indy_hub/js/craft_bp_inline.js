@@ -279,9 +279,26 @@
             estimated_revenue: parseISK(document.getElementById('financialSummaryRevenue')?.textContent),
             estimated_profit: parseISK(document.getElementById('financialSummaryProfit')?.textContent),
         };
-        payload.total_items = payload.items.length;
-        payload.total_buy_items = payload.items.filter((item) => item.mode === 'buy').length;
-        payload.total_prod_items = payload.items.filter((item) => item.mode === 'prod').length;
+        // Save all switches for reopening, but count only the live branches.
+        const demand = window.SimulationAPI?.computeDemand?.();
+        if (demand?.usableTree) {
+            payload.total_buy_items = demand.leafNeeds.size + demand.buyCraftables.size;
+            payload.total_prod_items = demand.prodCraftables.size;
+            payload.total_items = payload.total_buy_items + payload.total_prod_items;
+            for (const item of payload.items) {
+                if (item.mode === 'prod' && normalizedState.stockAllocations?.[item.type_id]) {
+                    // A location change or a parent bought outright can leave a
+                    // saved allocation that was only partly used, or not at all.
+                    const required = demand.requirements.get(item.type_id) || 0;
+                    const remaining = demand.prodCraftables.get(item.type_id) || 0;
+                    item.stock_applied = Math.max(0, required - remaining);
+                }
+            }
+        } else {
+            payload.total_items = payload.items.length;
+            payload.total_buy_items = payload.items.filter((item) => item.mode === 'buy').length;
+            payload.total_prod_items = payload.items.filter((item) => item.mode === 'prod').length;
+        }
 
         return {
             payload,
@@ -1010,12 +1027,17 @@
                 return;
             }
 
+            // Capture the original click on bulk controls before their handlers
+            // dispatch synthetic changes or update the session state directly.
             const editableTarget = target.closest(
                 '#runsInput, .mat-switch, .real-price, .sale-price-unit, .craft-final-output-quantity, '
-                + '.bp-me-input, .bp-te-input, #decisionBuyToleranceInput, '
+                + '.bp-me-input, .bp-te-input, #presetMaxEfficiency, #presetOwnedEfficiency, #presetResetEfficiency, '
+                + '#decisionBuyToleranceInput, #set-tree-buy, #set-tree-prod, #optimize-profit, '
+                + '#financialRevenueMode, #financialRevenueTotalOverride, #resetManualPricesBtn, '
                 + '.financial-extra-name, .financial-extra-type, .financial-extra-qty, .financial-extra-price, '
                 + '#addFinancialExtraCostRowBtn, .financial-extra-remove, '
                 + '#marketFeeSellerCharacter, #marketFeeBrokerPercent, #marketFeeSafetyTaxPercent, '
+                + '#structureMotherSystemInput, #structureMotherSystemValidate, '
                 + '.category-apply-btn, .financial-row-reset, '
                 + '.craft-stock-max-btn, #stockMaxAllocationsBtn, #stockResetAllocationsBtn, '
                 + '#stockLocationFilterSelect, #stockLocationFilterClearBtn, '

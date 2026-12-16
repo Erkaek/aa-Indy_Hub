@@ -4169,7 +4169,7 @@ function setTreeModeForAll(mode) {
     const desiredState = mode === 'buy' ? 'buy' : 'prod';
 
     switches.forEach(sw => {
-        if (sw.dataset.fixedMode === 'useless') {
+        if (sw.dataset.fixedMode === 'useless' || sw.dataset.userState === 'useless') {
             return;
         }
         sw.dataset.userState = desiredState;
@@ -4177,9 +4177,18 @@ function setTreeModeForAll(mode) {
     });
 
     refreshTreeSwitchHierarchy();
-    if (window.SimulationAPI && typeof window.SimulationAPI.refreshFromDom === 'function') {
-        window.SimulationAPI.refreshFromDom();
-    }
+    const api = window.SimulationAPI;
+    api?.refreshFromDom?.();
+    // A purchased parent hides its descendants from the Decisions table.
+    // Apply the same bulk choice to those recipes, keeping raw inputs and
+    // excluded products untouched.
+    api?.getState?.().tree.forEach((recipe, typeId) => {
+        if (!recipe.craftable) return;
+        const current = api.getSwitchState(typeId);
+        if (current !== 'useless' && current !== desiredState) {
+            api.setSwitchState(typeId, desiredState);
+        }
+    });
 
     refreshTabsAfterStateChange().catch(() => {});
 }

@@ -254,6 +254,29 @@ class SnapshotPageTests(TestCase):
         corps.assert_not_called()
         divisions.assert_not_called()
 
+    def test_markup_inputs_are_valid_html_numbers_in_each_locale(self):
+        self._configure_material_exchange()
+        self.config.sell_markup_percent = Decimal("-2.50")
+        self.config.buy_markup_percent = Decimal("5.25")
+        self.config.save()
+        for language in ("fr-fr", "de", "en"):
+            with self.subTest(language=language):
+                self.client.cookies["django_language"] = language
+                page = self.client.get(reverse("indy_hub:material_exchange_config"))
+                self.assertEqual(page.status_code, 200)
+                self.assertEqual(page.wsgi_request.LANGUAGE_CODE, language)
+                html = page.content.decode()
+                self.assertRegex(
+                    html, r'name="sell_markup_percent"[^>]+value="-2\.50?"'
+                )
+                self.assertRegex(html, r'name="buy_markup_percent"[^>]+value="5\.25"')
+
+    def test_french_corporation_prompt_cannot_terminate_script_string(self):
+        self._configure_material_exchange()
+        self.client.cookies["django_language"] = "fr-fr"
+        page = self.client.get(reverse("indy_hub:material_exchange_config"))
+        self.assertContains(page, r"Sélectionnez d\u0027abord une corporation")
+
     def test_config_corporations_fragment_requires_management_permission(self):
         url = reverse("indy_hub:material_exchange_config")
         with patch(
