@@ -10,7 +10,7 @@ from unittest.mock import patch
 # Django
 from django.contrib.auth import get_user_model
 from django.core.management import call_command
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.utils import timezone
 
 # Alliance Auth
@@ -28,6 +28,7 @@ from indy_hub.tasks.housekeeping import (
 User = get_user_model()
 
 
+@override_settings(INDY_HUB_ANALYTICS=True)
 class AdminUserStatusTests(TestCase):
     def setUp(self) -> None:
         self.user = User.objects.create_user("status_user", password="secret123")

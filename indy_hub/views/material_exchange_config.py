@@ -40,7 +40,6 @@ from ..services.asset_cache import (
 from ..services.corporation_roles import fresh_role_snapshots, refresh_role_snapshot
 from ..services.esi_client import ESIUnmodifiedError
 from ..services.material_exchange_sync import enqueue_material_exchange_sync
-from ..utils.analytics import emit_view_analytics_event
 from ..utils.eve import PLACEHOLDER_PREFIX
 from ..utils.material_exchange_pricing import MATERIAL_EXCHANGE_PRICE_MAX
 
@@ -327,9 +326,6 @@ def _request_authorization_profile(request, profile_name):
 @indy_hub_permission_required(authorization.MATERIAL_PERMISSION.split(".", 1)[1])
 def material_exchange_request_divisions_token(request):
     """Request the fixed divisions_token profile."""
-    emit_view_analytics_event(
-        view_name="material_exchange_config.request_divisions_token", request=request
-    )
     return _request_authorization_profile(
         request, "material_exchange_request_divisions_token"
     )
@@ -348,9 +344,6 @@ def material_exchange_request_all_scopes(request):
 @indy_hub_permission_required(authorization.MATERIAL_PERMISSION.split(".", 1)[1])
 def material_exchange_request_contracts_scope(request):
     """Request the fixed contracts_scope profile."""
-    emit_view_analytics_event(
-        view_name="material_exchange_config.request_contracts_scope", request=request
-    )
     return _request_authorization_profile(
         request, "material_exchange_request_contracts_scope"
     )
@@ -440,9 +433,6 @@ def _get_token_for_corp(user, corp_id, scope, require_corporation_token: bool = 
 @indy_hub_permission_required("can_manage_material_hub")
 @require_http_methods(["GET", "POST"])
 def material_exchange_config(request, tokens=None):
-    emit_view_analytics_event(
-        view_name="material_exchange_config.page", request=request
-    )
     """
     Material Exchange configuration page.
     Allows admins to configure corp, structure, and pricing.
@@ -612,9 +602,6 @@ def _material_exchange_config_post(request, tokens):
 @login_required
 @indy_hub_permission_required("can_manage_material_hub")
 def material_exchange_toggle_active(request):
-    emit_view_analytics_event(
-        view_name="material_exchange_config.toggle_active", request=request
-    )
     """Toggle Material Exchange availability from settings page."""
 
     if request.method != "POST":
@@ -683,9 +670,6 @@ def material_exchange_get_structures(request, corp_id):
     scopes=sorted({authorization.CORP_ASSETS_SCOPE, authorization.CORP_DIVISIONS_SCOPE})
 )
 def _material_exchange_get_structures(request, tokens, corp_id):
-    emit_view_analytics_event(
-        view_name="material_exchange_config.get_structures", request=request
-    )
     """
     AJAX endpoint to get structures for a given corporation.
     Returns JSON list of structures.
@@ -768,9 +752,6 @@ def _find_director_character(user, corp_id):
     scopes=sorted({authorization.CORP_ROLES_SCOPE, authorization.CORP_ASSETS_SCOPE})
 )
 def material_exchange_refresh_corp_assets(request, tokens):
-    emit_view_analytics_event(
-        view_name="material_exchange_config.refresh_corp_assets", request=request
-    )
     """
     AJAX endpoint to refresh corporation assets and structures.
     Triggers background task to fetch latest ESI data.
@@ -832,9 +813,6 @@ def material_exchange_refresh_corp_assets(request, tokens):
 @login_required
 @indy_hub_permission_required("can_manage_material_hub")
 def material_exchange_check_refresh_status(request, task_id):
-    emit_view_analytics_event(
-        view_name="material_exchange_config.check_refresh_status", request=request
-    )
     """
     AJAX endpoint to check the status of a refresh task.
     Returns the task status: pending, success, or failure, plus progress info.
@@ -1184,9 +1162,6 @@ def _get_corp_structures(user, corp_id):
 @indy_hub_permission_required(authorization.MATERIAL_PERMISSION.split(".", 1)[1])
 def material_exchange_request_assets_token(request):
     """Request the fixed assets_token profile."""
-    emit_view_analytics_event(
-        view_name="material_exchange_config.request_assets_token", request=request
-    )
     return _request_authorization_profile(
         request, "material_exchange_request_assets_token"
     )
@@ -1814,9 +1789,6 @@ def _handle_config_save(request, existing_config):
 @indy_hub_permission_required("can_manage_material_hub")
 @tokens_required(scopes=[authorization.CORP_ROLES_SCOPE])
 def material_exchange_debug_tokens(request, tokens, corp_id):
-    emit_view_analytics_event(
-        view_name="material_exchange_config.debug_tokens", request=request
-    )
     """Debug endpoint: list user's tokens and scopes relevant to a corporation.
 
     Query params:

@@ -5,6 +5,7 @@ from django.core.management.base import BaseCommand, CommandError
 
 # AA Example App
 # Local
+from indy_hub.app_settings import analytics_enabled
 from indy_hub.models import IndyHubUserUsage
 from indy_hub.services.user_usage_rollups import (
     ROLLUP_REBUILD_BATCH_SIZE,
@@ -22,6 +23,9 @@ class Command(BaseCommand):
         parser.add_argument("--batch-size", type=int, default=ROLLUP_REBUILD_BATCH_SIZE)
 
     def handle(self, *args, **options):
+        if not analytics_enabled():
+            raise CommandError("This command requires INDY_HUB_ANALYTICS = True.")
+
         usage_id = options.get("usage_id")
         user_id = options.get("user_id")
         if usage_id is not None and user_id is not None:

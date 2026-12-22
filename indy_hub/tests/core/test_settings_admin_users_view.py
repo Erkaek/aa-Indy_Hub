@@ -15,7 +15,7 @@ from django.contrib.messages.storage.fallback import FallbackStorage
 from django.contrib.sessions.middleware import SessionMiddleware
 from django.db import connection
 from django.http import HttpRequest
-from django.test import RequestFactory, TestCase
+from django.test import RequestFactory, TestCase, override_settings
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
@@ -75,6 +75,7 @@ def _link_character(
     return character
 
 
+@override_settings(INDY_HUB_ANALYTICS=True)
 class SettingsAdminUsersViewTests(TestCase):
     def setUp(self) -> None:
         self.factory = RequestFactory()

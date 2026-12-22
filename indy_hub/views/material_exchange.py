@@ -58,7 +58,6 @@ from ..tasks.material_exchange import (
     sync_material_exchange_prices,
     sync_material_exchange_stock,
 )
-from ..utils.analytics import emit_view_analytics_event
 from ..utils.eve import batch_cache_type_names, get_type_name
 from ..utils.material_exchange_contract_check import normalize_text
 from ..utils.material_exchange_pricing import (
@@ -736,10 +735,6 @@ def _ensure_sell_assets_refresh_started(user) -> dict:
 @indy_hub_permission_required("can_access_indy_hub")
 def material_exchange_sell_assets_refresh_status(request):
     """Return JSON progress for sell-page user asset refresh."""
-    emit_view_analytics_event(
-        view_name="material_exchange.sell_assets_refresh_status", request=request
-    )
-
     if not _is_material_exchange_enabled():
         return JsonResponse({"running": False, "finished": True, "error": "disabled"})
 
@@ -771,10 +766,6 @@ def material_exchange_sell_assets_refresh_status(request):
 @require_http_methods(["POST"])
 def material_exchange_sell_assets_refresh_start(request):
     """Start an async refresh of sell-page user assets on demand."""
-    emit_view_analytics_event(
-        view_name="material_exchange.sell_assets_refresh_start", request=request
-    )
-
     if not _is_material_exchange_enabled():
         return JsonResponse(
             {"running": False, "finished": True, "error": "disabled"},
@@ -828,10 +819,6 @@ def material_exchange_sell_assets_refresh_start(request):
 @require_http_methods(["POST"])
 def material_exchange_sell_resolve_paste_items(request):
     """Resolve pasted sell item names against SDE and current Material Exchange rules."""
-    emit_view_analytics_event(
-        view_name="material_exchange.sell_resolve_paste_items", request=request
-    )
-
     if not _is_material_exchange_enabled():
         return JsonResponse({"items": {}, "error": "disabled"}, status=403)
 
@@ -1011,9 +998,6 @@ def _ensure_buy_stock_refresh_started(config) -> dict:
 @indy_hub_permission_required("can_access_indy_hub")
 def material_exchange_buy_stock_refresh_status(request):
     """Return JSON progress for buy-page stock refresh."""
-    emit_view_analytics_event(
-        view_name="material_exchange.buy_stock_refresh_status", request=request
-    )
     if not _is_material_exchange_enabled():
         return JsonResponse({"running": False, "finished": True, "error": "disabled"})
 
@@ -1343,7 +1327,6 @@ def material_exchange_index(request):
     Material Exchange hub landing page.
     Shows overview, recent transactions, and quick stats.
     """
-    emit_view_analytics_event(view_name="material_exchange.index", request=request)
     config = _get_material_exchange_config()
     enabled = _is_material_exchange_enabled()
 
@@ -1550,7 +1533,6 @@ def material_exchange_index(request):
 @indy_hub_permission_required("can_access_indy_hub")
 def material_exchange_history(request):
     """Admin-only history page showing closed (completed/rejected/cancelled) orders."""
-    emit_view_analytics_event(view_name="material_exchange.history", request=request)
     if not request.user.has_perm("indy_hub.can_manage_material_hub"):
         messages.error(request, _("You are not allowed to view this page."))
         return redirect("indy_hub:material_exchange_index")
@@ -1603,7 +1585,6 @@ def material_exchange_sell(request, tokens=None):
     Sell materials TO the hub.
     Member chooses materials + quantities, creates ONE order with multiple items.
     """
-    emit_view_analytics_event(view_name="material_exchange.sell", request=request)
     if not _is_material_exchange_enabled():
         messages.warning(request, _("Material Exchange is disabled."))
         return redirect("indy_hub:material_exchange_index")
@@ -2272,7 +2253,6 @@ def material_exchange_buy(request, tokens):
     Buy materials FROM the hub.
     Member chooses materials + quantities, creates ONE order with multiple items.
     """
-    emit_view_analytics_event(view_name="material_exchange.buy", request=request)
     if not _is_material_exchange_enabled():
         messages.warning(request, _("Material Exchange is disabled."))
         return redirect("indy_hub:material_exchange_index")
@@ -2669,7 +2649,6 @@ def material_exchange_sync_stock(request, tokens):
     Force an immediate sync of stock from ESI corp assets.
     Updates MaterialExchangeStock and redirects back.
     """
-    emit_view_analytics_event(view_name="material_exchange.sync_stock", request=request)
     if not _is_material_exchange_enabled():
         messages.warning(request, _("Material Exchange is disabled."))
         return redirect("indy_hub:material_exchange_index")
@@ -2708,9 +2687,6 @@ def material_exchange_sync_prices(request):
     Force an immediate sync of Jita prices for current stock items.
     Updates MaterialExchangeStock jita_buy_price/jita_sell_price and redirects back.
     """
-    emit_view_analytics_event(
-        view_name="material_exchange.sync_prices", request=request
-    )
     if not _is_material_exchange_enabled():
         messages.warning(request, _("Material Exchange is disabled."))
         return redirect("indy_hub:material_exchange_index")
@@ -2747,9 +2723,6 @@ def material_exchange_sync_prices(request):
 @require_http_methods(["POST"])
 def material_exchange_approve_sell(request, order_id):
     """Approve a sell order (member → hub)."""
-    emit_view_analytics_event(
-        view_name="material_exchange.approve_sell", request=request
-    )
     if not request.user.has_perm("indy_hub.can_manage_material_hub"):
         messages.error(request, _("Permission denied."))
         return redirect("indy_hub:material_exchange_index")
@@ -2775,9 +2748,6 @@ def material_exchange_approve_sell(request, order_id):
 @login_required
 @require_http_methods(["POST"])
 def material_exchange_reject_sell(request, order_id):
-    emit_view_analytics_event(
-        view_name="material_exchange.reject_sell", request=request
-    )
     """Reject a sell order."""
     if not request.user.has_perm("indy_hub.can_manage_material_hub"):
         messages.error(request, _("Permission denied."))
@@ -2804,9 +2774,6 @@ def material_exchange_reject_sell(request, order_id):
 @login_required
 @require_http_methods(["POST"])
 def material_exchange_verify_payment_sell(request, order_id):
-    emit_view_analytics_event(
-        view_name="material_exchange.verify_payment_sell", request=request
-    )
     """Mark sell order as completed (contract accepted in-game)."""
     if not request.user.has_perm("indy_hub.can_manage_material_hub"):
         messages.error(request, _("Permission denied."))
@@ -2828,9 +2795,6 @@ def material_exchange_verify_payment_sell(request, order_id):
 @login_required
 @require_http_methods(["POST"])
 def material_exchange_complete_sell(request, order_id):
-    emit_view_analytics_event(
-        view_name="material_exchange.complete_sell", request=request
-    )
     """Mark sell order as fully completed and create transaction logs for each item."""
     if not request.user.has_perm("indy_hub.can_manage_material_hub"):
         messages.error(request, _("Permission denied."))
@@ -2870,9 +2834,6 @@ def material_exchange_complete_sell(request, order_id):
 @login_required
 @require_http_methods(["POST"])
 def material_exchange_approve_buy(request, order_id):
-    emit_view_analytics_event(
-        view_name="material_exchange.approve_buy", request=request
-    )
     """Approve a buy order (hub → member) - Creates contract permission."""
     if not request.user.has_perm("indy_hub.can_manage_material_hub"):
         messages.error(request, _("Permission denied."))
@@ -2932,7 +2893,6 @@ def material_exchange_approve_buy(request, order_id):
 @login_required
 @require_http_methods(["POST"])
 def material_exchange_reject_buy(request, order_id):
-    emit_view_analytics_event(view_name="material_exchange.reject_buy", request=request)
     """Reject a buy order."""
     if not request.user.has_perm("indy_hub.can_manage_material_hub"):
         messages.error(request, _("Permission denied."))
@@ -2968,9 +2928,6 @@ def _reject_buy_order(order: MaterialExchangeBuyOrder) -> None:
 @login_required
 @require_http_methods(["POST"])
 def material_exchange_mark_delivered_buy(request, order_id):
-    emit_view_analytics_event(
-        view_name="material_exchange.mark_delivered_buy", request=request
-    )
     """Mark buy order as delivered."""
     if not request.user.has_perm("indy_hub.can_manage_material_hub"):
         messages.error(request, _("Permission denied."))
@@ -2994,9 +2951,6 @@ def material_exchange_mark_delivered_buy(request, order_id):
 @login_required
 @require_http_methods(["POST"])
 def material_exchange_complete_buy(request, order_id):
-    emit_view_analytics_event(
-        view_name="material_exchange.complete_buy", request=request
-    )
     """Mark buy order as completed and create transaction logs for each item."""
     if not request.user.has_perm("indy_hub.can_manage_material_hub"):
         messages.error(request, _("Permission denied."))
@@ -3053,9 +3007,6 @@ def _transaction_volume(kind):
 @login_required
 @indy_hub_permission_required("can_manage_material_hub")
 def material_exchange_transactions(request):
-    emit_view_analytics_event(
-        view_name="material_exchange.transactions", request=request
-    )
     """
     Transaction history and finance reporting.
     Shows all completed transactions with filters and monthly aggregates.
@@ -3153,9 +3104,6 @@ def material_exchange_transactions(request):
 @login_required
 @indy_hub_permission_required("can_manage_material_hub")
 def material_exchange_stats_history(request):
-    emit_view_analytics_event(
-        view_name="material_exchange.stats_history", request=request
-    )
     """Monthly statistics history for Material Exchange transactions."""
     if not _is_material_exchange_enabled():
         messages.warning(request, _("Material Exchange is disabled."))
@@ -3312,9 +3260,6 @@ def material_exchange_stats_history(request):
 @login_required
 @require_http_methods(["POST"])
 def material_exchange_assign_contract(request, order_id):
-    emit_view_analytics_event(
-        view_name="material_exchange.assign_contract", request=request
-    )
     """Assign ESI contract ID to a sell or buy order."""
     if not request.user.has_perm("indy_hub.can_manage_material_hub"):
         messages.error(request, _("Permission denied."))

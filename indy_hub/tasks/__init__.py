@@ -75,7 +75,7 @@ def setup_periodic_tasks():
 
         # AA Example App
         from indy_hub.models import MaterialExchangeSettings
-        from indy_hub.schedules import INDY_HUB_BEAT_SCHEDULE
+        from indy_hub.schedules import get_beat_schedule
     except ImportError:
         return  # django_celery_beat is not installed
 
@@ -83,7 +83,8 @@ def setup_periodic_tasks():
     updated = 0
     unchanged = 0
 
-    for name, conf in INDY_HUB_BEAT_SCHEDULE.items():
+    beat_schedule = get_beat_schedule()
+    for name, conf in beat_schedule.items():
         schedule = conf["schedule"]
         apply_offset = bool(conf.get("apply_offset"))
         if apply_offset:
@@ -220,7 +221,7 @@ def setup_periodic_tasks():
         logger.info("Removed %s legacy IndyHub periodic tasks", removed_legacy)
 
     # Remove any stale IndyHub tasks not present in the current schedule.
-    valid_names = set(INDY_HUB_BEAT_SCHEDULE.keys())
+    valid_names = set(beat_schedule)
     stale_qs = PeriodicTask.objects.filter(name__startswith="indy-hub-").exclude(
         name__in=valid_names
     )
@@ -258,11 +259,13 @@ def remove_periodic_tasks() -> None:
         from django_celery_beat.models import PeriodicTask
 
         # AA Example App
-        from indy_hub.schedules import INDY_HUB_BEAT_SCHEDULE
+        from indy_hub.schedules import ANALYTICS_BEAT_SCHEDULE, INDY_HUB_BEAT_SCHEDULE
     except ImportError:
         return  # django_celery_beat is not installed
 
-    task_names = list(INDY_HUB_BEAT_SCHEDULE.keys()) + [
+    task_names = [
+        *INDY_HUB_BEAT_SCHEDULE,
+        *ANALYTICS_BEAT_SCHEDULE,
         "indy-hub-notify-completed-jobs",
         "indy-hub-check-completed-contracts",
         "indy-hub-validate-sell-orders",

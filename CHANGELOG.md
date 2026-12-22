@@ -9,6 +9,14 @@ Entries should stay short and grouped by meaningful outcomes. Each release shoul
 
 ## [Unreleased]
 
+### Changed
+
+- Local usage tracking and the entire **Settings → User admin** console now require `INDY_HUB_ANALYTICS = True` in `local.py`, including on upgrades. Leaving it unset or setting it to `False` hides the console, returns 404 for its endpoints and stops visit recording, diagnostics updates and background rebuilds. Existing history is preserved. See the [upgrade notes](docs/UPGRADE_NOTES.md#upgrading-from-1190-to-1191).
+
+### Removed
+
+- [#203](https://github.com/Erkaek/aa-Indy_Hub/issues/203) — Removed custom Indy Hub view, API and task events from Alliance Auth analytics. Enabling local analytics keeps the data on your installation. Alliance Auth continues to manage its own reporting independently.
+
 ## [1.19.0] - 2026-12-15
 
 ### Changed

@@ -28,7 +28,8 @@ from indy_hub.views.hubs import _build_settings_admin_users_state
 
 
 @override_settings(
-    CACHES={"default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache"}}
+    INDY_HUB_ANALYTICS=True,
+    CACHES={"default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache"}},
 )
 class AdminUsersConsoleTests(TestCase):
     def setUp(self):

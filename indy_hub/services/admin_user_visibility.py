@@ -12,12 +12,15 @@ from django.contrib.auth import get_user_model
 # Alliance Auth
 from allianceauth.authentication.models import CharacterOwnership
 
+# AA Example App
+from indy_hub.app_settings import analytics_enabled
+
 User = get_user_model()
 
 
 def can_access_indy_hub_user_admin_scope(user) -> bool:
     """Return whether the user can access Indy Hub user-admin scope data."""
-    if not getattr(user, "is_authenticated", False):
+    if not analytics_enabled() or not getattr(user, "is_authenticated", False):
         return False
     return bool(getattr(user, "is_superuser", False))
 

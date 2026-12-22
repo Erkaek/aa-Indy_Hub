@@ -20,7 +20,7 @@ and the [upgrade notes](docs/UPGRADE_NOTES.md) before updating an existing insta
 - Industry structure registry and corporation sharing controls
 - Material Exchange buy and sell orders
 - In-app and optional Discord notifications
-- Superuser administration page with account health and usage statistics
+- Optional superuser administration page with account health and local usage statistics
 - Responsive interface compatible with Alliance Auth 5 themes
 
 For the complete list of changes in each release, see
@@ -130,11 +130,9 @@ should be assigned only to trusted corporation managers.
 Corporation administration also requires suitable EVE corporation roles and
 authorized corporation tokens.
 
-The `Settings → User admin` page is available only to superusers. It provides
-account diagnostics, alternate-character search, filtered CSV export and explicit
-maintenance actions for up to 25 selected users: rebuilding diagnostic summaries
-or refreshing blueprints/jobs. It does not replace Alliance Auth's native user
-and group administration; those screens retain AA's permission labels and rules.
+The [optional user administration console](#local-analytics-and-user-administration)
+is restricted to superusers. Alliance Auth retains its native user and group
+administration and permissions.
 
 ## Configuration
 
@@ -184,13 +182,44 @@ can give that exact item a fixed member-sale price in
 `Material Exchange → Settings`. Enter one item and unit price per line, for
 example `Ducinium II-Grade = 4500.00`. No `local.py` change is required.
 
-### Optional global usage tracking
+### Local analytics and user administration
 
-Normal Indy Hub pages already record the usage statistics shown to superusers.
-Global middleware tracking is optional.
+Starting with 1.19.1, **local usage tracking and the entire User admin console
+are off by default**, including on existing installations. To enable them,
+add this Python boolean to Alliance Auth's `local.py` (`conf/local.py` for Docker).
 
-To enable it, add the middleware after Django's authentication and session
-middleware:
+```python
+INDY_HUB_ANALYTICS = True
+```
+
+| Setting            | Local storage and background processing                                                     | Settings → User admin                              |
+| ------------------ | ------------------------------------------------------------------------------------------- | -------------------------------------------------- |
+| Missing or `False` | No new visits, daily summaries or account diagnostics. Existing data stays in the database. | Hidden. The page and all its endpoints return 404. |
+| `True`             | Records authenticated usage locally and maintains the summaries and diagnostics.            | Available to superusers only.                      |
+
+Use the boolean `True`. A string such as `"True"` or a number does not enable
+the feature. Restart the web service, Celery workers and Beat after a change.
+
+When enabled, Indy Hub records first and last use, total visits, recent daily
+counts and visits by page for each account. Repeated GETs by the same user to
+the same route within 60 seconds normally count once. Superusers can open
+**Settings → User admin → Usage overview** for the last 30 days or inspect an
+individual account. The same console provides account diagnostics, character
+search, CSV export and maintenance actions for up to 25 selected users.
+
+Indy Hub sends no custom view, API or Celery events to Alliance Auth analytics
+in either mode. Alliance Auth controls its own installation statistics, which
+may include the presence of the Indy Hub extension. This setting leaves those
+statistics and Material Exchange transaction history unchanged.
+
+#### Optional usage middleware
+
+Normal Indy Hub views already record usage when `INDY_HUB_ANALYTICS = True`.
+The optional middleware also requires that setting. It cannot turn tracking on
+independently.
+
+To use it, place the following entry after Django's session and authentication
+middleware in your existing configuration.
 
 ```python
 MIDDLEWARE = [
@@ -198,6 +227,7 @@ MIDDLEWARE = [
     "indy_hub.middleware.IndyHubUsageTrackingMiddleware",
 ]
 
+INDY_HUB_ANALYTICS = True
 INDY_HUB_USAGE_MIDDLEWARE_ENABLED = True
 INDY_HUB_USAGE_MIDDLEWARE_ALLOWED_APP_NAMES = ("indy_hub",)
 ```

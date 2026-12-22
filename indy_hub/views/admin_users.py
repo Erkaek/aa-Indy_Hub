@@ -26,7 +26,7 @@ from allianceauth.services.hooks import get_extension_logger
 from esi.models import Token
 
 # AA Example App
-from indy_hub.decorators import indy_hub_permission_required
+from indy_hub.decorators import analytics_required, indy_hub_permission_required
 from indy_hub.models import (
     Blueprint,
     IndustryJob,
@@ -61,6 +61,7 @@ def _json(payload, status=200):
     return response
 
 
+@analytics_required
 @indy_hub_permission_required("can_access_indy_hub")
 @login_required
 @require_GET
@@ -103,6 +104,7 @@ def settings_admin_users_summary(request):
     )
 
 
+@analytics_required
 @indy_hub_permission_required("can_access_indy_hub")
 @login_required
 @require_GET
@@ -225,6 +227,7 @@ def settings_admin_users_detail(request, user_id):
     )
 
 
+@analytics_required
 @indy_hub_permission_required("can_access_indy_hub")
 @login_required
 @require_POST
@@ -391,6 +394,7 @@ def settings_admin_users_actions(request):
     )
 
 
+@analytics_required
 @indy_hub_permission_required("can_access_indy_hub")
 @login_required
 @require_GET
@@ -445,6 +449,7 @@ def _csv_cell(value):
     return value
 
 
+@analytics_required
 @indy_hub_permission_required("can_access_indy_hub")
 @login_required
 @require_GET

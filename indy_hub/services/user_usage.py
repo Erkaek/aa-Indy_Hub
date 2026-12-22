@@ -19,6 +19,7 @@ from allianceauth.services.hooks import get_extension_logger
 
 # AA Example App
 # Local
+from indy_hub.app_settings import analytics_enabled
 from indy_hub.models import IndyHubUserUsage
 
 logger = get_extension_logger(__name__)
@@ -564,7 +565,7 @@ def track_indy_hub_usage_for_user(
     page_label: str | None = None,
 ) -> None:
     """Record one Indy Hub usage hit for the given user."""
-    if not getattr(user, "is_authenticated", False):
+    if not analytics_enabled() or not getattr(user, "is_authenticated", False):
         return
 
     moment = at or timezone.now()
@@ -623,7 +624,7 @@ def track_indy_hub_usage_for_user(
 
 def track_indy_hub_usage_once_per_request(request) -> None:
     """Record usage for authenticated users at most once per request."""
-    if getattr(request, "_indy_hub_usage_tracked", False):
+    if not analytics_enabled() or getattr(request, "_indy_hub_usage_tracked", False):
         return
 
     if getattr(request, "method", "GET") != "GET":

@@ -11,7 +11,7 @@ from django_webtest import WebTest
 # Django
 from django.contrib import admin
 from django.contrib.auth.models import AnonymousUser, Group, Permission, User
-from django.test import RequestFactory
+from django.test import RequestFactory, override_settings
 from django.urls import NoReverseMatch, reverse
 
 # Alliance Auth
@@ -269,6 +269,7 @@ class SharedAllianceAuthAdminTests(WebTest):
         )
         self.assertFalse(self.group.authgroup.restricted)
 
+    @override_settings(INDY_HUB_ANALYTICS=True)
     def test_indy_grants_native_labels_and_business_guards_remain_effective(self):
         self.assertEqual(len(self.indy_permissions), 3)
         user_grants = set(self.target.user_permissions.values_list("pk", flat=True))

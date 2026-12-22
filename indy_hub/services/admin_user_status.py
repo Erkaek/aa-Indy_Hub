@@ -10,6 +10,7 @@ from django.utils import timezone
 from allianceauth.authentication.models import UserProfile
 
 # AA Example App
+from indy_hub.app_settings import analytics_enabled
 from indy_hub.models import AdminUserStatus, CharacterSettings, IndyHubUserUsage
 from indy_hub.services.admin_user_bulk_actions import collect_user_scope_status_map
 from indy_hub.services.user_health import build_user_settings_health_status
@@ -39,6 +40,8 @@ _STATUS_UPDATE_FIELDS = [
 
 def rebuild_admin_user_statuses(user_ids: list[int]) -> int:
     """Rebuild a bounded set of statuses using database-local state only."""
+    if not analytics_enabled():
+        return 0
 
     normalized_ids = sorted({int(user_id) for user_id in user_ids if user_id})
     if not normalized_ids:
@@ -153,6 +156,8 @@ def rebuild_admin_user_statuses(user_ids: list[int]) -> int:
 
 def update_admin_user_status_usage(usage: IndyHubUserUsage) -> None:
     """Apply a cheap usage-only update, rebuilding if the row is not present yet."""
+    if not analytics_enabled():
+        return
 
     updated = AdminUserStatus.objects.filter(user_id=usage.user_id).update(
         last_used_at=usage.last_used_at,

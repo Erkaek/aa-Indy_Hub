@@ -352,7 +352,6 @@ class IndustryJobsPayloadTests(TestCase):
                 "indy_hub.tasks.industry.queue_industry_job_update_for_user",
                 return_value=True,
             ) as queue_target,
-            patch("indy_hub.tasks.industry.emit_analytics_event"),
         ):
             result = update_all_industry_jobs(batch_size=100)
             throttled = dispatch_pending_industry_bulk_updates()
@@ -398,7 +397,6 @@ class IndustryJobsPayloadTests(TestCase):
                 "indy_hub.tasks.industry.queue_industry_job_update_for_user",
                 return_value=True,
             ) as queue_target,
-            patch("indy_hub.tasks.industry.emit_analytics_event"),
             patch(
                 "indy_hub.tasks.industry.update_all_industry_jobs.apply_async"
             ) as requeue,
@@ -441,7 +439,6 @@ class IndustryJobsPayloadTests(TestCase):
                 "indy_hub.tasks.industry.queue_blueprint_update_for_user",
                 return_value=True,
             ) as queue_target,
-            patch("indy_hub.tasks.industry.emit_analytics_event"),
         ):
             result = update_all_blueprints(batch_size=100)
             fake_cache.values["indy_hub:blueprints_bulk:state"][

@@ -23,6 +23,7 @@ from ..app_settings import (
     ROLE_SNAPSHOT_STALE_HOURS,
     SKILL_SNAPSHOT_STALE_HOURS,
     STRUCTURE_NAME_STALE_HOURS,
+    analytics_enabled,
 )
 from ..models import (
     CachedStructureName,
@@ -41,7 +42,6 @@ from ..services.user_usage_rollups import (
 from ..services.user_usage_rollups import (
     stale_usage_rollup_queryset,
 )
-from ..utils.analytics import emit_analytics_event
 from ..utils.eve import PLACEHOLDER_PREFIX, has_structure_forbidden_cooldown
 from .industry import (
     SKILLS_SCOPE,
@@ -150,6 +150,8 @@ def rebuild_admin_user_statuses(
     batch_size: int = _ADMIN_USER_STATUS_BATCH_SIZE,
 ) -> dict[str, int | bool]:
     """Rebuild one bounded batch of the local admin-user read model."""
+    if not analytics_enabled():
+        return {"rebuilt": 0, "has_more": False, "next_after_user_id": after_user_id}
 
     normalized_batch_size = max(25, min(int(batch_size), 1000))
     user_ids = list(
@@ -181,6 +183,8 @@ def rebuild_admin_user_statuses(
 @shared_task(base=QueueOnce, once={"graceful": True, "keys": ["actor_id", "user_ids"]})
 def rebuild_selected_admin_user_statuses(actor_id: int, user_ids: list[int]):
     """Reconcile an explicit, bounded admin selection using local data only."""
+    if not analytics_enabled():
+        return {"rebuilt": 0, "error": "disabled"}
     if not User.objects.filter(pk=actor_id, is_active=True, is_superuser=True).exists():
         return {"rebuilt": 0, "error": "permission"}
     normalized_ids = sorted({int(value) for value in user_ids})
@@ -203,6 +207,13 @@ def consolidate_indy_hub_usage_rollups(
     batch_size: int = ROLLUP_REBUILD_BATCH_SIZE,
 ) -> dict[str, int | bool]:
     """Consolidate one bounded batch of stale usage JSON into SQL rollups."""
+    if not analytics_enabled():
+        return {
+            "rebuilt_users": 0,
+            "rebuilt_rows": 0,
+            "has_more": False,
+            "next_after_usage_id": after_usage_id,
+        }
     normalized_batch_size = max(
         5,
         min(int(batch_size), ROLLUP_REBUILD_MAX_BATCH_SIZE),
@@ -355,14 +366,4 @@ def refresh_stale_snapshots() -> dict[str, int]:
         logger.exception("Failed stale structure refresh: %s", exc)
 
     logger.info("Stale refresh summary: %s", result)
-    emit_analytics_event(
-        task="housekeeping.refresh_stale_snapshots",
-        label="completed",
-        result="success",
-        value=max(
-            result.get("skills_characters_queued", 0)
-            + result.get("roles_characters_queued", 0),
-            1,
-        ),
-    )
     return result

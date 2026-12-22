@@ -115,7 +115,6 @@ class MaterialExchangeBulkActionsUiTests(TestCase):
         )
 
         with (
-            patch("indy_hub.views.material_exchange.emit_view_analytics_event"),
             patch(
                 "indy_hub.views.material_exchange._is_material_exchange_enabled",
                 return_value=True,
@@ -212,7 +211,6 @@ class MaterialExchangeBulkActionsUiTests(TestCase):
         )
 
         with (
-            patch("indy_hub.views.material_exchange.emit_view_analytics_event"),
             patch(
                 "indy_hub.views.material_exchange._is_material_exchange_enabled",
                 return_value=True,
@@ -286,7 +284,6 @@ class MaterialExchangeBulkActionsUiTests(TestCase):
         )
 
         with (
-            patch("indy_hub.views.material_exchange.emit_view_analytics_event"),
             patch(
                 "indy_hub.views.material_exchange._is_material_exchange_enabled",
                 return_value=True,
@@ -384,7 +381,6 @@ class MaterialExchangeBulkActionsUiTests(TestCase):
         )
 
         with (
-            patch("indy_hub.views.material_exchange.emit_view_analytics_event"),
             patch(
                 "indy_hub.views.material_exchange._is_material_exchange_enabled",
                 return_value=True,
@@ -473,7 +469,6 @@ class MaterialExchangeBulkActionsUiTests(TestCase):
         )
 
         with (
-            patch("indy_hub.views.material_exchange.emit_view_analytics_event"),
             patch(
                 "indy_hub.views.material_exchange._is_material_exchange_enabled",
                 return_value=True,

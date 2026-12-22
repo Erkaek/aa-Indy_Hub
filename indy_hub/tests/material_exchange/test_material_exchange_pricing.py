@@ -245,7 +245,6 @@ class MaterialExchangeIndexPricingTests(TestCase):
             view = view.__wrapped__
 
         with (
-            patch("indy_hub.views.material_exchange.emit_view_analytics_event"),
             patch(
                 "indy_hub.views.material_exchange._get_material_exchange_config",
                 return_value=self.config,
