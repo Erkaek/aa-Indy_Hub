@@ -11,7 +11,7 @@ Entries should stay short and grouped by meaningful outcomes. Each release shoul
 
 ### Fixed
 
-- [#200](https://github.com/Erkaek/aa-Indy_Hub/issues/200) — Restored readable text in Alliance Auth's Darkly theme, including the Craft Planner's purchase summary, reference prices, grouped rows, totals and status badges.
+- [#200](https://github.com/Erkaek/aa-Indy_Hub/issues/200) — Restored readable text in Alliance Auth's Darkly theme, including the Craft Planner's loading steps, purchase summary, reference prices, grouped rows, totals and status badges.
 
 ### Changed
 

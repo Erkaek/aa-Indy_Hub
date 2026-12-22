@@ -140,8 +140,8 @@ async function main() {
             await page.locator('#sidebar').waitFor({ state: 'hidden' });
         }
     }
-    async function verifyPurchaseContrast() {
-        const ratios = await page.evaluate(() => {
+    async function verifyDarklyContrast(scope, selectors) {
+        const ratios = await page.locator(scope).evaluate((root, targets) => {
             // Let the browser resolve color-mix() and composite translucent
             // labels over their actual table cell, group and panel backgrounds.
             const canvas = document.createElement('canvas');
@@ -158,19 +158,10 @@ async function main() {
                 ctx.fillStyle = color;
                 ctx.fillRect(0, 0, 1, 1);
             }
-            const selectors = [
-                '.craft-financial-label', '#financialSummaryMargin', '.craft-financial-stat',
-                '#financialPurchaseSectionRow .badge', '.financial-row-kind', '.financial-source-badge',
-                '.fuzzwork-price', '.real-price',
-                '#finalProductRow .craft-planner-item-name', '.grand-total-material-cost',
-            ];
-            // Stacked cards use a label on each cell instead of a visible thead.
-            const stacked = document.querySelector('#buy-pane .craft-financial-table').clientWidth <= 820;
-            const heading = stacked ? '#financialItemsBody tr[data-type-id] td:nth-child(2)' : '.craft-financial-table thead th';
-            selectors.push(heading);
-            return selectors.map(selector => {
-                const element = document.querySelector('#buy-pane ' + selector);
-                if (!element?.getClientRects().length) throw new Error('Missing Buy control ' + selector);
+            return targets.map(selector => {
+                const [target, pseudo] = selector.split('::');
+                const element = root.querySelector(target);
+                if (!element?.getClientRects().length) throw new Error('Missing contrast target ' + selector);
                 const layers = [];
                 for (let node = element; node; node = node.parentElement) {
                     layers.unshift(getComputedStyle(node).backgroundColor);
@@ -178,15 +169,50 @@ async function main() {
                 paint('white');
                 layers.forEach(paint);
                 const background = luminance();
-                const style = getComputedStyle(element, stacked && selector === heading ? '::before' : null);
-                if (stacked && selector === heading && style.content === 'none') throw new Error('Missing stacked label');
+                const style = getComputedStyle(element, pseudo ? '::' + pseudo : null);
+                if (pseudo && style.content === 'none') throw new Error('Missing generated content ' + selector);
                 paint(style.color);
                 const text = luminance();
                 return [selector, (Math.max(text, background) + 0.05) / (Math.min(text, background) + 0.05)];
             });
-        });
+        }, selectors);
         for (const [selector, ratio] of ratios) {
             assert.ok(ratio >= 4.5, `${selector} has ${ratio.toFixed(2)}:1 contrast in Darkly`);
+        }
+    }
+    async function verifyPurchaseContrast() {
+        const stacked = await page.locator('#buy-pane .craft-financial-table').evaluate(table => table.clientWidth <= 820);
+        await verifyDarklyContrast('#buy-pane', [
+            '.craft-financial-label', '#financialSummaryMargin', '.craft-financial-stat',
+            '#financialPurchaseSectionRow .badge', '.financial-row-kind', '.financial-source-badge',
+            '.fuzzwork-price', '.real-price', '#finalProductRow .craft-planner-item-name',
+            '.grand-total-material-cost',
+            stacked ? '#financialItemsBody tr[data-type-id] td:nth-child(2)::before' : '.craft-financial-table thead th',
+        ]);
+    }
+    async function verifyLoadingContrast() {
+        // Replay the real steps after the theme loads. Freeze the second step so
+        // all three states are present even on very fast fixture databases.
+        await page.evaluate(() => {
+            CraftBPLoading.startBootstrap({ steps: buildWorkspaceBootstrapSteps() });
+            stopLoadingOverlayTicker();
+            setLoadingReplayStepActive(1);
+            renderLoadingOverlayBootstrap();
+        });
+        try {
+            const panel = page.locator('#bpTabs-loading');
+            assert.equal(await panel.evaluate(el => getComputedStyle(el).backgroundImage), 'none',
+                'The Darkly panel must not paint the light gradient over the measured background');
+            assert.ok(await panel.evaluate(el => el.scrollWidth <= el.clientWidth + 1), 'Loading panel overflow');
+            await verifyDarklyContrast('#bpTabs-loading', [
+                '#craft-bp-loading-title', '#craft-bp-loading-message', '#craft-bp-loading-progress-label',
+                ...['pending', 'current', 'done'].flatMap(state => ['index', 'title', 'detail'].map(part =>
+                    `.is-${state} .craft-bp-loading-step__${part}`)),
+                '.craft-bp-loading-step.is-done::after',
+            ]);
+        } finally {
+            await page.evaluate(() => hideLoadingIndicatorNow());
+            await waitReady();
         }
     }
     async function verifyWorkspaceEdits(project) {
@@ -221,10 +247,13 @@ async function main() {
         await reopen('buy');
         if (theme === 'darkly') {
             await verifyPurchaseContrast();
+            await verifyLoadingContrast();
             const desktop = page.viewportSize();
             await enterMobileLayout();
             await verifyPurchaseContrast();
+            await verifyLoadingContrast();
             await page.setViewportSize(desktop);
+            passed.push('Darkly loading panel and pending, current and completed steps have readable contrast at desktop and mobile widths');
             passed.push('Darkly purchase summary, prices, badges and totals have readable contrast at desktop and mobile widths');
         }
         const price = page.locator('.real-price[data-type-id="30024"]');

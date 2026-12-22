@@ -579,10 +579,87 @@ html[data-theme="darkly"] .craft-hero .header-bg {
     color: var(--bs-secondary-color);
 }
 
+/* The loading panel is a sibling of the workspace, including on deferred loads. */
+html[data-theme="darkly"] .craft-bp-loading-inline {
+    background: var(--bs-secondary-bg);
+    border-color: var(--bs-border-color);
+
+    & .craft-bp-loading-spinner {
+        color: var(--bs-info-text-emphasis);
+    }
+
+    & .craft-bp-loading-progress {
+        background: var(--bs-gray-700);
+    }
+
+    & .craft-bp-loading-progress__bar {
+        background: var(--bs-info);
+    }
+
+    & .craft-bp-loading-step {
+        background: var(--bs-body-bg);
+        border-color: var(--bs-border-color);
+    }
+
+    & .craft-bp-loading-step__index {
+        background: var(--bs-gray-700);
+        color: var(--bs-body-color);
+    }
+
+    & .craft-bp-loading-step.is-current {
+        background: var(--bs-info-bg-subtle);
+        border-color: var(--bs-info);
+        box-shadow: inset 3px 0 var(--bs-info);
+    }
+
+    & .is-current .craft-bp-loading-step__index {
+        background: var(--bs-info-text-emphasis);
+        color: var(--bs-body-bg);
+    }
+
+    & .craft-bp-loading-step.is-done {
+        grid-template-columns: auto minmax(0, 1fr) auto;
+        background: var(--bs-success-bg-subtle);
+    }
+
+    & .is-done .craft-bp-loading-step__index {
+        background: var(--bs-body-bg);
+        color: var(--bs-success-text-emphasis);
+    }
+
+    & .craft-bp-loading-step.is-done::after {
+        content: "✓" / "";
+        color: var(--bs-success-text-emphasis);
+        font-weight: 700;
+    }
+}
+
+html[data-theme="darkly"] .craft-main-tab-pane.is-loading::before {
+    background: rgba(var(--bs-body-bg-rgb), 0.88);
+}
+
 @media (max-width: 575.98px) {
     .craft-bp-loading-inline {
         flex-direction: column;
         text-align: left;
+    }
+
+    html[data-theme="darkly"] .craft-bp-loading-inline {
+        position: relative;
+        padding-block: 1rem;
+
+        & .craft-bp-loading-spinner {
+            position: absolute;
+            inset-inline-end: 1rem;
+            top: 1rem;
+            width: 1.5rem;
+            height: 1.5rem;
+            margin: 0;
+        }
+
+        & .craft-bp-loading-inline__title {
+            padding-inline-end: 2rem;
+        }
     }
 
     .craft-bp-loading-inline__content {
