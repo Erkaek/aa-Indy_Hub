@@ -54,6 +54,14 @@ The upgrade leaves any messages already queued by older versions alone.
 Alliance Auth's own reporting settings still control its native installation
 statistics, including whether the extension is reported as installed.
 
+### Darkly theme
+
+The [Darkly contrast fix](https://github.com/Erkaek/aa-Indy_Hub/issues/200)
+uses the theme already selected in Alliance Auth. Refresh static files as part
+of the upgrade (`python manage.py collectstatic --noinput` for installations
+that manage them manually). In **Craft Planner → Buy**, check the summary,
+reference prices and totals. No theme setting or database change is required.
+
 ## Upgrading from 1.18.3 to 1.19.0
 
 Requires Alliance Auth 5, Python 3.12+, Django 5.2.20 or newer in the 5.2 series,

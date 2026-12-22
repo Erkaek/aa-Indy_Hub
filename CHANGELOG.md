@@ -9,6 +9,10 @@ Entries should stay short and grouped by meaningful outcomes. Each release shoul
 
 ## [Unreleased]
 
+### Fixed
+
+- [#200](https://github.com/Erkaek/aa-Indy_Hub/issues/200) — Restored readable text in Alliance Auth's Darkly theme, including the Craft Planner's purchase summary, reference prices, grouped rows, totals and status badges.
+
 ### Changed
 
 - Local usage tracking and the entire **Settings → User admin** console now require `INDY_HUB_ANALYTICS = True` in `local.py`, including on upgrades. Leaving it unset or setting it to `False` hides the console, returns 404 for its endpoints and stops visit recording, diagnostics updates and background rebuilds. Existing history is preserved. See the [upgrade notes](docs/UPGRADE_NOTES.md#upgrading-from-1190-to-1191).

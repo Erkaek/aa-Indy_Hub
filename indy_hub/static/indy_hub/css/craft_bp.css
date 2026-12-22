@@ -1267,18 +1267,6 @@ html[data-theme="darkly"] #tab-cycles .cycles-insight-card .text-muted {
     color: rgba(var(--bs-light-rgb), 0.7) !important;
 }
 
-/* Bootstrap utility classes overrides */
-html[data-theme="darkly"] .bg-body-tertiary,
-html[data-theme="darkly"] .bg-body-secondary,
-html[data-theme="darkly"] .bg-light,
-html[data-theme="darkly"] .bg-white {
-    background-color: #303030 !important;
-}
-
-html[data-theme="darkly"] [class*="subtle"] {
-    background-color: #303030 !important;
-}
-
 /* ==========================================================================
  * Merged from craft_bp_redesigned.css (2026-01-10)
  * ========================================================================== */
@@ -3645,6 +3633,20 @@ html[data-theme="darkly"] #blueprintSearchInput {
 .craft-stat-label,
 .craft-kpi-label {
     overflow-wrap: anywhere;
+}
+
+html[data-theme="darkly"] .craft-nav-tabs .nav-link:is(:hover, .active),
+html[data-theme="darkly"] .craft-financial-details-action {
+    color: var(--bs-primary-text-emphasis);
+}
+
+html[data-theme="darkly"] .craft-structure-summary-label {
+    color: var(--bs-success-text-emphasis);
+}
+
+html[data-theme="darkly"] .craft-stat-label,
+html[data-theme="darkly"] .craft-kpi-label {
+    color: var(--bs-secondary-color);
 }
 
 /* Buy tab: container-aware layout that reflows the planner into stacked

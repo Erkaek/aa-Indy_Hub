@@ -37,7 +37,7 @@ html[data-theme="darkly"] .fulfill-page {
     --fp-border-mid:  #325070;
     --fp-ink:         #e2eaf8;
     --fp-ink-soft:    #96b0cc;
-    --fp-ink-muted:   #5d7a96;
+    --fp-ink-muted:   var(--bs-secondary-color);
     --fp-brand:       #55a8ff;
     --fp-brand-soft:  rgba(85, 168, 255, 0.14);
     --fp-accent:      #f0a832;
@@ -1150,6 +1150,10 @@ html[data-theme="darkly"] .fulfill-page .fulfill-request-item.is-active {
     letter-spacing: 0.05em;
     padding: 0.25rem 0.7rem;
     transition: border-color 0.14s, background 0.14s, color 0.14s;
+}
+
+html[data-theme="darkly"] .fulfill-page .mrp-tabs .nav-link.active {
+    color: var(--fp-bg);
 }
 
 .fulfill-page .mrp-tabs .nav-link.active {

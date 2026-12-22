@@ -1,3 +1,5 @@
+@import url("darkly.css");
+
 /* Common page headers for Indy Hub */
 
 :root {
@@ -120,16 +122,4 @@ html[data-theme="darkly"] .page-header.page-header--surface .header-bg {
 /* Ensure main content area background matches theme */
 main {
     background-color: var(--bs-body-bg);
-}
-
-/* Bootstrap utility classes overrides */
-html[data-theme="darkly"] .bg-body-tertiary,
-html[data-theme="darkly"] .bg-body-secondary,
-html[data-theme="darkly"] .bg-light,
-html[data-theme="darkly"] .bg-white {
-    background-color: #303030 !important;
-}
-
-html[data-theme="darkly"] [class*="subtle"] {
-    background-color: #303030 !important;
 }

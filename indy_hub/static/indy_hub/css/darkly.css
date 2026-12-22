@@ -1,0 +1,84 @@
+/*
+ * Alliance Auth selects Bootswatch Darkly via data-theme. Bootstrap's
+ * data-bs-theme="dark" variables are therefore inactive. Pair surfaces and
+ * text inside the app content, leaving the AA navbar and sidebar alone.
+ */
+html[data-theme="darkly"] main > .nav-padding {
+    --bs-secondary-bg: var(--bs-dark);
+    --bs-secondary-bg-rgb: var(--bs-dark-rgb);
+    --bs-tertiary-bg: var(--bs-body-bg);
+    --bs-tertiary-bg-rgb: var(--bs-body-bg-rgb);
+    --bs-tertiary-color: var(--bs-secondary-color);
+    --bs-border-color: var(--bs-gray-700);
+    --bs-emphasis-color: var(--bs-body-color);
+    --bs-emphasis-color-rgb: var(--bs-body-color-rgb);
+    --bs-primary-bg-subtle: color-mix(in srgb, var(--bs-primary) 30%, var(--bs-body-bg));
+    --bs-secondary-bg-subtle: var(--bs-secondary-bg);
+    --bs-success-bg-subtle: color-mix(in srgb, var(--bs-success) 14%, var(--bs-body-bg));
+    --bs-info-bg-subtle: color-mix(in srgb, var(--bs-info) 14%, var(--bs-body-bg));
+    --bs-warning-bg-subtle: color-mix(in srgb, var(--bs-warning) 14%, var(--bs-body-bg));
+    --bs-danger-bg-subtle: color-mix(in srgb, var(--bs-danger) 14%, var(--bs-body-bg));
+    --bs-light-bg-subtle: var(--bs-secondary-bg);
+    --bs-dark-bg-subtle: var(--bs-body-bg);
+    --bs-primary-text-emphasis: color-mix(in srgb, var(--bs-primary) 40%, var(--bs-body-color));
+    --bs-secondary-text-emphasis: var(--bs-body-color);
+    --bs-success-text-emphasis: color-mix(in srgb, var(--bs-success) 60%, var(--bs-body-color));
+    --bs-info-text-emphasis: color-mix(in srgb, var(--bs-info) 55%, var(--bs-body-color));
+    --bs-warning-text-emphasis: color-mix(in srgb, var(--bs-warning) 65%, var(--bs-body-color));
+    --bs-danger-text-emphasis: color-mix(in srgb, var(--bs-danger) 55%, var(--bs-body-color));
+    --bs-light-text-emphasis: var(--bs-body-color);
+    --bs-dark-text-emphasis: var(--bs-body-color);
+
+    /* Darkly fixes some Bootstrap component colors independently of the variables. */
+    & :is(.bg-light, .bg-white, .text-bg-light) {
+        background-color: var(--bs-secondary-bg) !important;
+        color: var(--bs-body-color) !important;
+    }
+
+    & :is(.form-control, .form-select):disabled {
+        color: var(--bs-secondary-color);
+    }
+
+    & .text-primary { color: var(--bs-primary-text-emphasis) !important; }
+    & .text-secondary { color: var(--bs-secondary-color) !important; }
+    & .text-info { color: var(--bs-info-text-emphasis) !important; }
+    & .text-danger { color: var(--bs-danger-text-emphasis) !important; }
+    & .text-success { color: var(--bs-success-text-emphasis) !important; }
+
+    & .alert {
+        color: var(--bs-alert-color);
+        background-color: var(--bs-alert-bg);
+    }
+
+    & :is(.table-light, .table-secondary, .table-success, .table-warning, .table-info, .table-danger) {
+        --bs-table-color: var(--bs-body-color);
+        --bs-table-bg: var(--bs-secondary-bg);
+        --bs-table-border-color: var(--bs-border-color);
+        --bs-table-hover-bg: var(--bs-gray-700);
+        --bs-table-striped-bg: var(--bs-tertiary-bg);
+    }
+
+    & .table-success { --bs-table-bg: var(--bs-success-bg-subtle); }
+    & .table-warning { --bs-table-bg: var(--bs-warning-bg-subtle); }
+    & .table-info { --bs-table-bg: var(--bs-info-bg-subtle); }
+    & .table-danger { --bs-table-bg: var(--bs-danger-bg-subtle); }
+
+    & .btn-outline-primary { --bs-btn-color: var(--bs-primary-text-emphasis); }
+    & .btn-outline-secondary { --bs-btn-color: var(--bs-secondary-text-emphasis); }
+    & .btn-outline-danger { --bs-btn-color: var(--bs-danger-text-emphasis); }
+    & .btn-outline-info { --bs-btn-color: var(--bs-info-text-emphasis); }
+
+    & :is(.btn-light, .btn-success, .btn-warning, .btn-info) {
+        --bs-btn-color: var(--bs-black);
+    }
+
+    & :is(.btn-light, .btn-success, .btn-warning, .btn-info, .btn-outline-light, .btn-outline-success, .btn-outline-warning, .btn-outline-info) {
+        --bs-btn-hover-color: var(--bs-black);
+        --bs-btn-active-color: var(--bs-black);
+    }
+
+    & .btn-light.text-primary,
+    & .badge:is(.bg-success, .bg-warning, .bg-info, .text-bg-success, .text-bg-warning, .text-bg-info) {
+        color: var(--bs-black) !important;
+    }
+}
