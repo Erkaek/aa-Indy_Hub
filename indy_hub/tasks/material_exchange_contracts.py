@@ -62,7 +62,6 @@ from indy_hub.services.material_exchange_contract_helpers import (
     normalize_esi_mapping,
     normalize_location_match_name,
 )
-from indy_hub.utils.analytics import emit_analytics_event
 from indy_hub.utils.db_retry import update_or_create_with_mysql_retry
 from indy_hub.utils.eve import get_type_name
 from indy_hub.utils.material_exchange_contract_check import normalize_text
@@ -779,11 +778,6 @@ def _validate_sell_order_from_db(config, order, contracts):
                 order.id,
                 contract_id,
             )
-            emit_analytics_event(
-                task="material_exchange.sell_order_validated",
-                label="override_in_game_accept",
-                result="success",
-            )
             return
 
         notify_user(
@@ -820,11 +814,6 @@ def _validate_sell_order_from_db(config, order, contracts):
             order.id,
             contract_id,
         )
-        emit_analytics_event(
-            task="material_exchange.sell_order_validated",
-            label="standard",
-            result="success",
-        )
 
     def _set_sell_order_anomaly_rejected(*, contract_id: int, contract_status: str):
         anomaly_rejected_notes = (
@@ -857,11 +846,6 @@ def _validate_sell_order_from_db(config, order, contracts):
             order.id,
             contract_id,
             contract_status,
-        )
-        emit_analytics_event(
-            task="material_exchange.sell_order_anomaly_rejected",
-            label=contract_status,
-            result="warning",
         )
 
     # Find seller's characters
@@ -1249,11 +1233,6 @@ def _validate_sell_order_from_db(config, order, contracts):
             order.id,
             contract_with_correct_ref_items_mismatch["contract_id"],
         )
-        emit_analytics_event(
-            task="material_exchange.sell_order_items_mismatch",
-            label="correct_ref",
-            result="warning",
-        )
     elif contract_with_wrong_ref_only:
         contract_id = contract_with_wrong_ref_only["contract_id"]
         found_title = (contract_with_wrong_ref_only.get("title") or "").strip()
@@ -1478,11 +1457,6 @@ def _validate_buy_order_from_db(config, order, contracts):
                 contract.contract_id,
                 override_reason or "no reason",
             )
-            emit_analytics_event(
-                task="material_exchange.buy_order_validated",
-                label=f"override_{override_reason or 'unknown'}",
-                result="success",
-            )
             return
 
         notify_user(
@@ -1515,11 +1489,6 @@ def _validate_buy_order_from_db(config, order, contracts):
             "Buy order %s validated: contract %s verified",
             order.id,
             contract.contract_id,
-        )
-        emit_analytics_event(
-            task="material_exchange.buy_order_validated",
-            label="standard",
-            result="success",
         )
 
     for contract in contracts:
@@ -1697,11 +1666,6 @@ def _validate_buy_order_from_db(config, order, contracts):
                 f"/indy_hub/material-exchange/my-orders/buy/{order.id}/"
                 f"?next=/indy_hub/material-exchange/%23admin-panel"
             ),
-        )
-        emit_analytics_event(
-            task="material_exchange.buy_order_pending_mismatch",
-            label="issues_present" if issues else "no_issues",
-            result="warning",
         )
 
     logger.info("Buy order %s pending: no matching contract yet", order.id)
@@ -1970,12 +1934,6 @@ def handle_material_exchange_buy_order_created(order_id):
                     buy_order=order,
                 )
             logger.info("Buy order %s notification sent to webhook", order_id)
-            emit_analytics_event(
-                task="material_exchange.buy_order_created",
-                label="webhook",
-                result="success",
-                value=max(len(items), 1),
-            )
             return
 
     admins = _get_admins_for_config(config)
@@ -1988,12 +1946,6 @@ def handle_material_exchange_buy_order_created(order_id):
     )
 
     logger.info("Buy order %s notification sent to admins", order_id)
-    emit_analytics_event(
-        task="material_exchange.buy_order_created",
-        label="admin_notify",
-        result="success",
-        value=max(len(items), 1),
-    )
 
 
 @shared_task(
@@ -2127,11 +2079,6 @@ def check_completed_material_exchange_contracts():
                 contract_id,
                 contract_status,
             )
-            emit_analytics_event(
-                task="material_exchange.sell_order_completed",
-                label=contract_status,
-                result="success",
-            )
 
         # Contract cancelled, rejected, failed, expired or deleted
         elif contract_status in [
@@ -2157,11 +2104,6 @@ def check_completed_material_exchange_contracts():
                 contract_id,
                 contract_status,
             )
-            emit_analytics_event(
-                task="material_exchange.sell_order_cancelled",
-                label=contract_status,
-                result="warning",
-            )
 
         # Contract reversed (rare case - completed then reversed)
         elif contract_status == "reversed":
@@ -2179,11 +2121,6 @@ def check_completed_material_exchange_contracts():
                 "Sell order %s reversed: contract %s was reversed",
                 order.id,
                 contract_id,
-            )
-            emit_analytics_event(
-                task="material_exchange.sell_order_cancelled",
-                label="reversed",
-                result="error",
             )
 
     # Process validated buy orders (corp -> member)
@@ -2230,11 +2167,6 @@ def check_completed_material_exchange_contracts():
                 contract_id,
                 contract_status,
             )
-            emit_analytics_event(
-                task="material_exchange.buy_order_completed",
-                label=contract_status,
-                result="success",
-            )
 
         # Contract cancelled, rejected, failed, expired or deleted
         elif contract_status in [
@@ -2260,11 +2192,6 @@ def check_completed_material_exchange_contracts():
                 contract_id,
                 contract_status,
             )
-            emit_analytics_event(
-                task="material_exchange.buy_order_cancelled",
-                label=contract_status,
-                result="warning",
-            )
 
         # Contract reversed (rare case - completed then reversed)
         elif contract_status == "reversed":
@@ -2282,11 +2209,6 @@ def check_completed_material_exchange_contracts():
                 "Buy order %s reversed: contract %s was reversed",
                 order.id,
                 contract_id,
-            )
-            emit_analytics_event(
-                task="material_exchange.buy_order_cancelled",
-                label="reversed",
-                result="error",
             )
 
 

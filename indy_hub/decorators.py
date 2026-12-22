@@ -3,12 +3,25 @@
 from functools import wraps
 
 # Django
-from django.http import HttpResponseForbidden
+from django.http import Http404, HttpResponseForbidden
 from django.shortcuts import redirect
 
 # AA Example App
 # Local
+from indy_hub.app_settings import analytics_enabled
 from indy_hub.services.user_usage import track_indy_hub_usage_once_per_request
+
+
+def analytics_required(view_func):
+    """Hide the entire user administration console when local analytics are off."""
+
+    @wraps(view_func)
+    def _wrapped_view(request, *args, **kwargs):
+        if not analytics_enabled():
+            raise Http404
+        return view_func(request, *args, **kwargs)
+
+    return _wrapped_view
 
 
 def indy_hub_access_required(view_func):

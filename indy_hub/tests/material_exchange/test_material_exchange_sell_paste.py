@@ -123,7 +123,6 @@ class MaterialExchangeSellPasteTests(TestCase):
         )
 
         with (
-            patch("indy_hub.views.material_exchange.emit_view_analytics_event"),
             patch(
                 "indy_hub.views.material_exchange._is_material_exchange_enabled",
                 return_value=True,
@@ -184,7 +183,6 @@ class MaterialExchangeSellPasteTests(TestCase):
         )
 
         with (
-            patch("indy_hub.views.material_exchange.emit_view_analytics_event"),
             patch(
                 "indy_hub.views.material_exchange._is_material_exchange_enabled",
                 return_value=True,
@@ -236,7 +234,6 @@ class MaterialExchangeSellPasteTests(TestCase):
         )
 
         with (
-            patch("indy_hub.views.material_exchange.emit_view_analytics_event"),
             patch(
                 "indy_hub.views.material_exchange._is_material_exchange_enabled",
                 return_value=True,
@@ -283,7 +280,6 @@ class MaterialExchangeSellPasteTests(TestCase):
         )
 
         with (
-            patch("indy_hub.views.material_exchange.emit_view_analytics_event"),
             patch(
                 "indy_hub.views.material_exchange._is_material_exchange_enabled",
                 return_value=True,
@@ -329,7 +325,6 @@ class MaterialExchangeSellPasteTests(TestCase):
         )
 
         with (
-            patch("indy_hub.views.material_exchange.emit_view_analytics_event"),
             patch(
                 "indy_hub.views.material_exchange._is_material_exchange_enabled",
                 return_value=True,
@@ -388,7 +383,6 @@ class MaterialExchangeSellPasteTests(TestCase):
         )
 
         with (
-            patch("indy_hub.views.material_exchange.emit_view_analytics_event"),
             patch(
                 "indy_hub.views.material_exchange._is_material_exchange_enabled",
                 return_value=True,
@@ -427,7 +421,6 @@ class MaterialExchangeSellPasteTests(TestCase):
         self.client.force_login(self.user)
 
         with (
-            patch("indy_hub.views.material_exchange.emit_view_analytics_event"),
             patch(
                 "indy_hub.views.material_exchange._ensure_sell_assets_refresh_started",
                 return_value={
@@ -475,7 +468,6 @@ class MaterialExchangeSellPasteTests(TestCase):
             return HttpResponse("ok")
 
         with (
-            patch("indy_hub.views.material_exchange.emit_view_analytics_event"),
             patch(
                 "indy_hub.views.material_exchange._is_material_exchange_enabled",
                 return_value=True,
@@ -511,7 +503,6 @@ class MaterialExchangeSellPasteTests(TestCase):
         )
 
         with (
-            patch("indy_hub.views.material_exchange.emit_view_analytics_event"),
             patch(
                 "indy_hub.views.material_exchange._is_material_exchange_enabled",
                 return_value=True,
@@ -544,7 +535,6 @@ class MaterialExchangeSellPasteTests(TestCase):
         )
 
         with (
-            patch("indy_hub.views.material_exchange.emit_view_analytics_event"),
             patch(
                 "indy_hub.views.material_exchange._is_material_exchange_enabled",
                 return_value=True,
@@ -585,7 +575,6 @@ class MaterialExchangeSellPasteTests(TestCase):
             return HttpResponse("ok")
 
         with (
-            patch("indy_hub.views.material_exchange.emit_view_analytics_event"),
             patch(
                 "indy_hub.views.material_exchange._is_material_exchange_enabled",
                 return_value=True,
@@ -680,7 +669,6 @@ class MaterialExchangeSellPasteTests(TestCase):
             return HttpResponse("ok")
 
         with (
-            patch("indy_hub.views.material_exchange.emit_view_analytics_event"),
             patch(
                 "indy_hub.views.material_exchange._is_material_exchange_enabled",
                 return_value=True,
@@ -746,7 +734,6 @@ class MaterialExchangeSellPasteTests(TestCase):
             return HttpResponse("ok")
 
         with (
-            patch("indy_hub.views.material_exchange.emit_view_analytics_event"),
             patch(
                 "indy_hub.views.material_exchange._is_material_exchange_enabled",
                 return_value=True,
@@ -878,7 +865,6 @@ class MaterialExchangeSellPasteTests(TestCase):
         )
 
         with (
-            patch("indy_hub.views.material_exchange.emit_view_analytics_event"),
             patch(
                 "indy_hub.views.material_exchange._is_material_exchange_enabled",
                 return_value=True,
@@ -947,7 +933,6 @@ class MaterialExchangeSellPasteTests(TestCase):
         )
 
         with (
-            patch("indy_hub.views.material_exchange.emit_view_analytics_event"),
             patch(
                 "indy_hub.views.material_exchange._is_material_exchange_enabled",
                 return_value=True,
@@ -1023,7 +1008,6 @@ class MaterialExchangeSellPasteTests(TestCase):
         )
 
         with (
-            patch("indy_hub.views.material_exchange.emit_view_analytics_event"),
             patch(
                 "indy_hub.views.material_exchange._is_material_exchange_enabled",
                 return_value=True,
@@ -1106,7 +1090,6 @@ class MaterialExchangeSellPasteTests(TestCase):
         )
 
         with (
-            patch("indy_hub.views.material_exchange.emit_view_analytics_event"),
             patch(
                 "indy_hub.views.material_exchange._is_material_exchange_enabled",
                 return_value=True,
@@ -1162,7 +1145,6 @@ class MaterialExchangeSellPasteTests(TestCase):
         )
 
         with (
-            patch("indy_hub.views.material_exchange.emit_view_analytics_event"),
             patch(
                 "indy_hub.views.material_exchange._is_material_exchange_enabled",
                 return_value=True,
@@ -1207,7 +1189,6 @@ class MaterialExchangeSellPasteTests(TestCase):
         )
 
         with (
-            patch("indy_hub.views.material_exchange.emit_view_analytics_event"),
             patch(
                 "indy_hub.views.material_exchange._is_material_exchange_enabled",
                 return_value=True,
@@ -1247,7 +1228,6 @@ class MaterialExchangeSellPasteTests(TestCase):
         )
 
         with (
-            patch("indy_hub.views.material_exchange.emit_view_analytics_event"),
             patch(
                 "indy_hub.views.material_exchange._is_material_exchange_enabled",
                 return_value=True,
@@ -1338,7 +1318,6 @@ class MaterialExchangeSellPasteTests(TestCase):
 
         try:
             with (
-                patch("indy_hub.views.material_exchange.emit_view_analytics_event"),
                 patch(
                     "indy_hub.views.material_exchange._is_material_exchange_enabled",
                     return_value=True,

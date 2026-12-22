@@ -34,6 +34,11 @@ def clean_setting(
     return value
 
 
+def analytics_enabled() -> bool:
+    """Only an explicit boolean opt-in enables local usage and user administration."""
+    return getattr(settings, "INDY_HUB_ANALYTICS", False) is True
+
+
 DISCORD_DM_ENABLED = clean_setting(
     "INDY_HUB_DISCORD_DM_ENABLED",
     True,

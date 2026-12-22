@@ -8,6 +8,7 @@ from allianceauth.authentication.models import UserProfile
 from allianceauth.eveonline.models import EveCharacter
 from allianceauth.services.hooks import get_extension_logger
 
+from .app_settings import analytics_enabled
 from .models import (
     Blueprint,
     BlueprintCopyChat,
@@ -224,6 +225,8 @@ def invalidate_role_token_status(sender, instance, **kwargs):
 
 
 def _refresh_admin_user_status_safely(*user_ids) -> None:
+    if not analytics_enabled():
+        return
     normalized_ids = sorted({int(user_id) for user_id in user_ids if user_id})
     if not normalized_ids:
         return
@@ -246,6 +249,8 @@ def refresh_admin_user_status_on_settings_change(sender, instance, **kwargs):
 
 @receiver(post_save, sender=IndyHubUserUsage)
 def refresh_admin_user_status_on_usage_save(sender, instance, **kwargs):
+    if not analytics_enabled():
+        return
     try:
         update_admin_user_status_usage(instance)
     except Exception:
@@ -269,6 +274,8 @@ def refresh_admin_user_status_on_profile_change(sender, instance, **kwargs):
 
 @receiver(post_save, sender=EveCharacter)
 def refresh_admin_user_status_on_character_change(sender, instance, **kwargs):
+    if not analytics_enabled():
+        return
     user_ids = UserProfile.objects.filter(main_character=instance).values_list(
         "user_id", flat=True
     )

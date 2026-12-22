@@ -8,7 +8,7 @@ from unittest.mock import patch
 from django.contrib.auth.models import Permission, User
 from django.core.cache import cache
 from django.db import transaction
-from django.test import TestCase, TransactionTestCase
+from django.test import TestCase, TransactionTestCase, override_settings
 from django.utils import timezone
 
 # Alliance Auth
@@ -149,6 +149,7 @@ class SharedTokenTests(TokenFixture, TestCase):
             Token.objects.filter(pk__in=[old.pk, scoped.pk, new.pk]).count(), 3
         )
 
+    @override_settings(INDY_HUB_ANALYTICS=True)
     def test_commit_publishes_once_per_ready_capability(self):
         with self.captureOnCommitCallbacks(execute=True):
             token = self.token()
@@ -252,6 +253,7 @@ class SharedTokenTests(TokenFixture, TestCase):
                 self.token([BLUEPRINT_SCOPE], user=owner)
         self.publishers["queue_blueprint_update_for_user"].assert_not_called()
 
+    @override_settings(INDY_HUB_ANALYTICS=True)
     def test_invalid_native_refresh_deletes_token_and_invalidates_status(self):
         token = self.token([BLUEPRINT_SCOPE])
         Token.objects.filter(pk=token.pk).update(

@@ -77,7 +77,6 @@ from ..services.project_progress import (
     normalize_project_progress,
     update_project_summary_progress,
 )
-from ..utils.analytics import emit_view_analytics_event
 from ..utils.menu_badge import get_cached_menu_badge_count
 
 logger = get_extension_logger(__name__)
@@ -373,10 +372,6 @@ def _apply_workspace_state_to_project(
 @login_required
 @require_http_methods(["POST"])
 def production_project_import_preview(request):
-    emit_view_analytics_event(
-        view_name="api.production_project_import_preview", request=request
-    )
-
     try:
         data = json.loads(request.body or "{}")
     except json.JSONDecodeError:
@@ -396,10 +391,6 @@ def production_project_import_preview(request):
 @login_required
 @require_http_methods(["POST"])
 def create_production_project(request):
-    emit_view_analytics_event(
-        view_name="api.create_production_project", request=request
-    )
-
     try:
         data = json.loads(request.body or "{}")
     except json.JSONDecodeError:
@@ -485,11 +476,6 @@ def create_production_project(request):
 @login_required
 @require_http_methods(["GET"])
 def temporary_production_project_payload(request, temp_project_ref: str):
-    emit_view_analytics_event(
-        view_name="api.temporary_production_project_payload",
-        request=request,
-    )
-
     temp_state = get_temporary_project_workspace(request.user, temp_project_ref)
     if not temp_state:
         return JsonResponse({"error": "Temporary craft table not found"}, status=404)
@@ -577,11 +563,6 @@ def temporary_production_project_payload(request, temp_project_ref: str):
 @login_required
 @require_http_methods(["POST"])
 def save_temporary_production_project_workspace(request, temp_project_ref: str):
-    emit_view_analytics_event(
-        view_name="api.save_temporary_production_project_workspace",
-        request=request,
-    )
-
     temp_state = get_temporary_project_workspace(request.user, temp_project_ref)
     if not temp_state:
         return JsonResponse({"error": "Temporary craft table not found"}, status=404)
@@ -631,11 +612,6 @@ def save_temporary_production_project_workspace(request, temp_project_ref: str):
 @require_http_methods(["POST"])
 def update_temporary_project_workspace_state(request, temp_project_ref: str):
     """Patch specific fields in a temporary project workspace_state cache entry."""
-    emit_view_analytics_event(
-        view_name="api.update_temporary_project_workspace_state",
-        request=request,
-    )
-
     temp_state = get_temporary_project_workspace(request.user, temp_project_ref)
     if not temp_state:
         return JsonResponse({"error": "Temporary craft table not found"}, status=404)
@@ -682,11 +658,6 @@ def update_temporary_project_workspace_state(request, temp_project_ref: str):
 @require_http_methods(["POST"])
 def update_production_project_workspace_state(request, project_ref: str):
     """Patch fields that must take effect before reloading a saved project."""
-    emit_view_analytics_event(
-        view_name="api.update_production_project_workspace_state",
-        request=request,
-    )
-
     try:
         normalized_project_ref = normalize_production_project_ref(project_ref)
     except ValueError:
@@ -739,10 +710,6 @@ def update_production_project_workspace_state(request, project_ref: str):
 @login_required
 @require_http_methods(["GET"])
 def production_project_payload(request, project_ref: str):
-    emit_view_analytics_event(
-        view_name="api.production_project_payload", request=request
-    )
-
     try:
         normalized_project_ref = normalize_production_project_ref(project_ref)
     except ValueError:
@@ -806,10 +773,6 @@ def production_project_payload(request, project_ref: str):
 @login_required
 @require_http_methods(["POST"])
 def save_production_project_workspace(request, project_ref: str):
-    emit_view_analytics_event(
-        view_name="api.save_production_project_workspace", request=request
-    )
-
     try:
         normalized_project_ref = normalize_production_project_ref(project_ref)
     except ValueError:
@@ -848,10 +811,6 @@ def save_production_project_workspace(request, project_ref: str):
 @require_http_methods(["POST"])
 def rename_production_project(request, project_ref: str):
     """Rename a production project from the workspace header pencil control."""
-    emit_view_analytics_event(
-        view_name="api.rename_production_project", request=request
-    )
-
     try:
         normalized_project_ref = normalize_production_project_ref(project_ref)
     except ValueError:
@@ -903,10 +862,6 @@ def rename_production_project(request, project_ref: str):
 @require_http_methods(["POST"])
 def set_production_project_status(request, project_ref: str):
     """Update the status of a production project (draft / saved / archived)."""
-    emit_view_analytics_event(
-        view_name="api.set_production_project_status", request=request
-    )
-
     try:
         normalized_project_ref = normalize_production_project_ref(project_ref)
     except ValueError:
@@ -948,10 +903,6 @@ def set_production_project_status(request, project_ref: str):
 @login_required
 @require_http_methods(["POST"])
 def save_production_project_progress(request, project_ref: str):
-    emit_view_analytics_event(
-        view_name="api.save_production_project_progress", request=request
-    )
-
     try:
         normalized_project_ref = normalize_production_project_ref(project_ref)
     except ValueError:
@@ -1039,8 +990,6 @@ def craft_bp_payload(request, type_id: int):
     This is used by the V2 UI to simulate profitability across multiple run counts
     while allowing buy/prod decisions to change with cycle rounding effects.
     """
-    emit_view_analytics_event(view_name="api.craft_bp_payload", request=request)
-
     debug_enabled = str(request.GET.get("indy_debug", "")).strip() in {
         "1",
         "true",
@@ -1547,7 +1496,6 @@ def craft_structure_jump_distances(request):
 @indy_hub_permission_required("can_access_indy_hub")
 @login_required
 def fuzzwork_price(request):
-    emit_view_analytics_event(view_name="api.fuzzwork_price", request=request)
     """
     Get item prices from Fuzzwork API.
 
@@ -1636,7 +1584,6 @@ def fuzzwork_price(request):
 @login_required
 @require_http_methods(["POST"])
 def save_production_config(request):
-    emit_view_analytics_event(view_name="api.save_production_config", request=request)
     return JsonResponse(
         {
             "error": "Legacy simulation persistence has been removed. Use production project workspace saving instead.",
@@ -1649,7 +1596,6 @@ def save_production_config(request):
 @indy_hub_permission_required("can_access_indy_hub")
 @login_required
 def load_production_config(request):
-    emit_view_analytics_event(view_name="api.load_production_config", request=request)
     return JsonResponse(
         {
             "error": "Legacy simulation loading has been removed. Open the migrated production project instead.",

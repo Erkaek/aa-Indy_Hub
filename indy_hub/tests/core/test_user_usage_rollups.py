@@ -12,7 +12,7 @@ from unittest.mock import patch
 from django.contrib.auth import get_user_model
 from django.core.management import call_command
 from django.db import connection, migrations
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 
@@ -29,6 +29,7 @@ from indy_hub.tasks.housekeeping import consolidate_indy_hub_usage_rollups
 User = get_user_model()
 
 
+@override_settings(INDY_HUB_ANALYTICS=True)
 class IndyHubUsageRollupTests(TestCase):
     def setUp(self) -> None:
         self.user = User.objects.create_user("rollup_user", password="secret123")

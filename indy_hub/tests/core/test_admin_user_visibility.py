@@ -5,7 +5,7 @@ from __future__ import annotations
 # Django
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Permission
-from django.test import TestCase
+from django.test import TestCase, override_settings
 
 # Alliance Auth
 from allianceauth.authentication.models import CharacterOwnership
@@ -56,6 +56,7 @@ def _link_character(
     )
 
 
+@override_settings(INDY_HUB_ANALYTICS=True)
 class AdminUserVisibilityScopeTests(TestCase):
     def setUp(self) -> None:
         self.superuser = User.objects.create_superuser(

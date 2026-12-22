@@ -77,10 +77,8 @@ class CraftBlueprintPayloadApiTests(TestCase):
         return_value={"materials_tree": [], "cache_version": 7},
     )
     @patch("indy_hub.views.api.get_temporary_project_workspace")
-    @patch("indy_hub.views.api.emit_view_analytics_event")
     def test_temporary_payload_rejects_incompatible_or_pending_saved_cache(
         self,
-        _analytics,
         get_workspace,
         build_payload,
         _save_workspace,
@@ -116,14 +114,11 @@ class CraftBlueprintPayloadApiTests(TestCase):
 
     @patch("indy_hub.views.api.build_project_workspace_payload")
     @patch("indy_hub.views.api.get_object_or_404")
-    @patch("indy_hub.views.api.emit_view_analytics_event")
     def test_production_project_payload_requests_full_structure_options(
         self,
-        mock_emit_view_analytics_event,
         mock_get_object_or_404,
         mock_build_project_workspace_payload,
     ) -> None:
-        mock_emit_view_analytics_event.return_value = None
         mock_get_object_or_404.return_value = object()
         mock_build_project_workspace_payload.return_value = {}
 
@@ -150,15 +145,12 @@ class CraftBlueprintPayloadApiTests(TestCase):
     @patch("indy_hub.views.api.build_craft_market_fee_profiles")
     @patch("indy_hub.views.api.build_temporary_project_payload")
     @patch("indy_hub.views.api.get_temporary_project_workspace")
-    @patch("indy_hub.views.api.emit_view_analytics_event")
     def test_temporary_payload_bypasses_cache_for_full_structure_options(
         self,
-        mock_emit_view_analytics_event,
         mock_get_temporary_project_workspace,
         mock_build_temporary_project_payload,
         mock_build_craft_market_fee_profiles,
     ) -> None:
-        mock_emit_view_analytics_event.return_value = None
         mock_get_temporary_project_workspace.return_value = {
             "workspace_state": {
                 "cached_payload": {"structure_planner": {"summary": {}}}
@@ -195,10 +187,8 @@ class CraftBlueprintPayloadApiTests(TestCase):
         return_value=False,
     )
     @patch("indy_hub.views.api.get_temporary_project_workspace")
-    @patch("indy_hub.views.api.emit_view_analytics_event")
     def test_temporary_payload_rebuilds_revoked_corporation_cache(
         self,
-        mock_emit_view_analytics_event,
         mock_get_temporary_project_workspace,
         mock_cache_matches_authorization,
         mock_build_temporary_project_payload,
@@ -258,10 +248,8 @@ class CraftBlueprintPayloadApiTests(TestCase):
         return_value=True,
     )
     @patch("indy_hub.views.api.get_temporary_project_workspace")
-    @patch("indy_hub.views.api.emit_view_analytics_event")
     def test_temporary_payload_refreshes_market_fee_profiles_only_for_cached_payload(
         self,
-        mock_emit_view_analytics_event,
         mock_get_temporary_project_workspace,
         mock_cache_matches_authorization,
         mock_build_temporary_project_payload,
@@ -297,14 +285,12 @@ class CraftBlueprintPayloadApiTests(TestCase):
         )
 
     @patch("indy_hub.views.api.build_craft_time_map")
-    @patch("indy_hub.views.api.emit_view_analytics_event")
     @patch("indy_hub.views.api.build_craft_structure_planner")
     @patch("indy_hub.views.api.build_craft_character_advisor")
     def test_payload_queries_only_use_published_sde_rows(
         self,
         mock_build_craft_character_advisor,
         mock_build_structure_planner,
-        mock_emit_view_analytics_event,
         mock_build_craft_time_map,
     ) -> None:
         mock_build_structure_planner.return_value = {"items": [], "summary": {}}
@@ -318,7 +304,6 @@ class CraftBlueprintPayloadApiTests(TestCase):
                 "missing_skill_data_characters": 0,
             },
         }
-        mock_emit_view_analytics_event.return_value = None
         mock_build_craft_time_map.return_value = {}
 
         request = self.factory.get("/indy_hub/api/craft-bp-payload/1234/", {"runs": 1})
@@ -347,14 +332,12 @@ class CraftBlueprintPayloadApiTests(TestCase):
         self.assertIn("COALESCE(t.published, 0) = 1", stubs[2].last_query)
 
     @patch("indy_hub.views.api.build_craft_time_map")
-    @patch("indy_hub.views.api.emit_view_analytics_event")
     @patch("indy_hub.views.api.build_craft_structure_planner")
     @patch("indy_hub.views.api.build_craft_character_advisor")
     def test_payload_includes_structure_planner_data(
         self,
         mock_build_craft_character_advisor,
         mock_build_structure_planner,
-        mock_emit_view_analytics_event,
         mock_build_craft_time_map,
     ) -> None:
         mock_build_structure_planner.return_value = {
@@ -371,7 +354,6 @@ class CraftBlueprintPayloadApiTests(TestCase):
                 "missing_skill_data_characters": 0,
             },
         }
-        mock_emit_view_analytics_event.return_value = None
         mock_build_craft_time_map.return_value = {
             2000: {
                 "type_id": 2000,
@@ -483,14 +465,12 @@ class CraftBlueprintPayloadApiTests(TestCase):
         self.assertFalse(is_base_item_material_efficiency_exempt(1, 6, 1, 6))
 
     @patch("indy_hub.views.api.build_craft_time_map")
-    @patch("indy_hub.views.api.emit_view_analytics_event")
     @patch("indy_hub.views.api.build_craft_structure_planner")
     @patch("indy_hub.views.api.build_craft_character_advisor")
     def test_payload_marks_base_item_inputs_as_material_bonus_exempt(
         self,
         mock_build_craft_character_advisor,
         mock_build_structure_planner,
-        mock_emit_view_analytics_event,
         mock_build_craft_time_map,
     ) -> None:
         mock_build_structure_planner.return_value = {"items": [], "summary": {}}
@@ -504,7 +484,6 @@ class CraftBlueprintPayloadApiTests(TestCase):
                 "missing_skill_data_characters": 0,
             },
         }
-        mock_emit_view_analytics_event.return_value = None
         mock_build_craft_time_map.return_value = {
             3002: {"type_id": 3002, "base_time_seconds": 600}
         }
@@ -618,14 +597,11 @@ class CraftBlueprintPayloadApiTests(TestCase):
             [30000142, 30002187, 30002510],
         )
 
-    @patch("indy_hub.views.api.emit_view_analytics_event")
     @patch("indy_hub.services.market_prices.fetch_adjusted_prices")
     def test_fuzzwork_price_can_return_adjusted_prices(
         self,
         mock_fetch_adjusted_prices,
-        mock_emit_view_analytics_event,
     ) -> None:
-        mock_emit_view_analytics_event.return_value = None
         mock_fetch_adjusted_prices.return_value = {
             34: {
                 "adjusted_price": Decimal("4.5"),
@@ -705,9 +681,7 @@ class UpdateTemporaryProjectWorkspaceStateTests(TestCase):
 
     @patch("indy_hub.views.api.set_temporary_project_workspace")
     @patch("indy_hub.views.api.get_temporary_project_workspace")
-    @patch("indy_hub.views.api.emit_view_analytics_event")
-    def test_sets_use_corp_blueprints_true(self, mock_emit, mock_get, mock_set):
-        mock_emit.return_value = None
+    def test_sets_use_corp_blueprints_true(self, mock_get, mock_set):
         mock_get.return_value = {"user_id": self.user.id, "workspace_state": {}}
 
         with patch(
@@ -722,12 +696,8 @@ class UpdateTemporaryProjectWorkspaceStateTests(TestCase):
 
     @patch("indy_hub.views.api.set_temporary_project_workspace")
     @patch("indy_hub.views.api.get_temporary_project_workspace")
-    @patch("indy_hub.views.api.emit_view_analytics_event")
-    def test_string_false_does_not_enable_corp_blueprints(
-        self, mock_emit, mock_get, mock_set
-    ):
+    def test_string_false_does_not_enable_corp_blueprints(self, mock_get, mock_set):
         """bool('false') == True; the endpoint must reject truthy strings."""
-        mock_emit.return_value = None
         mock_get.return_value = {"user_id": self.user.id, "workspace_state": {}}
 
         with patch(
@@ -742,9 +712,7 @@ class UpdateTemporaryProjectWorkspaceStateTests(TestCase):
 
     @patch("indy_hub.views.api.set_temporary_project_workspace")
     @patch("indy_hub.views.api.get_temporary_project_workspace")
-    @patch("indy_hub.views.api.emit_view_analytics_event")
-    def test_global_setting_blocks_corp_blueprints(self, mock_emit, mock_get, mock_set):
-        mock_emit.return_value = None
+    def test_global_setting_blocks_corp_blueprints(self, mock_get, mock_set):
         mock_get.return_value = {"user_id": self.user.id, "workspace_state": {}}
 
         with patch(
@@ -758,9 +726,7 @@ class UpdateTemporaryProjectWorkspaceStateTests(TestCase):
         self.assertIs(saved["workspace_state"]["use_corp_blueprints"], False)
 
     @patch("indy_hub.views.api.get_temporary_project_workspace")
-    @patch("indy_hub.views.api.emit_view_analytics_event")
-    def test_returns_404_when_temp_project_not_found(self, mock_emit, mock_get):
-        mock_emit.return_value = None
+    def test_returns_404_when_temp_project_not_found(self, mock_get):
         mock_get.return_value = None
 
         response = self._call("missing", {"use_corp_blueprints": True})
@@ -769,10 +735,8 @@ class UpdateTemporaryProjectWorkspaceStateTests(TestCase):
 
     @patch("indy_hub.views.api.set_temporary_project_workspace")
     @patch("indy_hub.views.api.get_temporary_project_workspace")
-    @patch("indy_hub.views.api.emit_view_analytics_event")
-    def test_strips_cached_payload_on_update(self, mock_emit, mock_get, mock_set):
+    def test_strips_cached_payload_on_update(self, mock_get, mock_set):
         """Cached payload must be cleared so the next load rebuilds with new settings."""
-        mock_emit.return_value = None
         mock_get.return_value = {
             "user_id": self.user.id,
             "workspace_state": {"cachedProjectPayload": {"some": "data"}, "runs": 5},
@@ -787,10 +751,7 @@ class UpdateTemporaryProjectWorkspaceStateTests(TestCase):
 
     @patch("indy_hub.views.api.set_temporary_project_workspace")
     @patch("indy_hub.views.api.get_temporary_project_workspace")
-    @patch("indy_hub.views.api.emit_view_analytics_event")
-    def test_rejects_non_object_json_payloads(
-        self, mock_emit, mock_get, mock_set
-    ) -> None:
+    def test_rejects_non_object_json_payloads(self, mock_get, mock_set) -> None:
         mock_get.return_value = {"user_id": self.user.id, "workspace_state": {}}
 
         for body in (None, [], "use_corp_blueprints"):
@@ -845,10 +806,7 @@ class UpdateProductionProjectWorkspaceStateTests(TestCase):
             view = view.__wrapped__
         return view(request, self.project.project_ref)
 
-    @patch("indy_hub.views.api.emit_view_analytics_event")
-    def test_persists_toggle_without_replacing_other_workspace_state(
-        self, mock_emit
-    ) -> None:
+    def test_persists_toggle_without_replacing_other_workspace_state(self) -> None:
         with patch(
             "indy_hub.views.api.app_settings.PERSONAL_PROJECTS_ALLOW_CORP_BP",
             True,
@@ -861,8 +819,7 @@ class UpdateProductionProjectWorkspaceStateTests(TestCase):
         self.assertEqual(self.project.workspace_state["runs"], 5)
         self.assertNotIn("cachedProjectPayload", self.project.workspace_state)
 
-    @patch("indy_hub.views.api.emit_view_analytics_event")
-    def test_global_setting_prevents_enabling_corp_blueprints(self, mock_emit) -> None:
+    def test_global_setting_prevents_enabling_corp_blueprints(self) -> None:
         with patch(
             "indy_hub.views.api.app_settings.PERSONAL_PROJECTS_ALLOW_CORP_BP",
             False,
@@ -873,10 +830,7 @@ class UpdateProductionProjectWorkspaceStateTests(TestCase):
         self.project.refresh_from_db()
         self.assertIs(self.project.workspace_state["use_corp_blueprints"], False)
 
-    @patch("indy_hub.views.api.emit_view_analytics_event")
-    def test_patches_market_fees_and_persists_character_broker_rate(
-        self, mock_emit
-    ) -> None:
+    def test_patches_market_fees_and_persists_character_broker_rate(self) -> None:
         response = self._call(
             {
                 "marketFees": {
@@ -907,9 +861,8 @@ class UpdateProductionProjectWorkspaceStateTests(TestCase):
         )
         self.assertEqual(setting.market_broker_fee_percent, Decimal("2.40"))
 
-    @patch("indy_hub.views.api.emit_view_analytics_event")
     def test_patches_personal_use_without_a_seller_or_market_fee_preference(
-        self, mock_emit
+        self,
     ) -> None:
         response = self._call(
             {
@@ -942,8 +895,7 @@ class UpdateProductionProjectWorkspaceStateTests(TestCase):
             ).exists()
         )
 
-    @patch("indy_hub.views.api.emit_view_analytics_event")
-    def test_rejects_non_object_json_payloads(self, mock_emit) -> None:
+    def test_rejects_non_object_json_payloads(self) -> None:
         original_workspace_state = dict(self.project.workspace_state)
 
         for body in (None, [], "use_corp_blueprints"):

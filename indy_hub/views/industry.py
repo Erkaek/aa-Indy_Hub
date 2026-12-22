@@ -248,7 +248,6 @@ from ..tasks.industry import (
     request_manual_refresh,
     update_user_skill_snapshots,
 )
-from ..utils.analytics import emit_view_analytics_event
 from ..utils.discord_actions import (
     _DEFAULT_TOKEN_MAX_AGE,
     BadSignature,
@@ -331,10 +330,6 @@ def _get_craft_project_stock_refresh_progress(user) -> dict:
 @login_required
 @require_http_methods(["GET"])
 def craft_project_stock_refresh_status(request):
-    emit_view_analytics_event(
-        view_name="industry.craft_project_stock_refresh_status", request=request
-    )
-
     state = get_sell_assets_refresh_progress(int(request.user.id))
 
     latest_update = _get_latest_character_asset_sync(request.user)
@@ -945,7 +940,6 @@ def _mark_offer_seller_accept(offer: BlueprintCopyOffer) -> bool:
 @login_required
 @require_http_methods(["GET", "POST"])
 def personnal_bp_list(request, scope="character"):
-    emit_view_analytics_event(view_name="industry.personnal_bp_list", request=request)
     # Copy of the old blueprints_list code
     owner_options = []
     scope_param = request.GET.get("scope")
@@ -1492,7 +1486,6 @@ def personnal_bp_list(request, scope="character"):
 @indy_hub_access_required
 @login_required
 def all_bp_list(request):
-    emit_view_analytics_event(view_name="industry.all_bp_list", request=request)
     search = request.GET.get("search", "").strip()
     activity_id = request.GET.get("activity_id", "")
     market_group_id = request.GET.get("market_group_id", "")
@@ -1624,7 +1617,6 @@ def all_bp_list(request):
 @login_required
 @require_http_methods(["GET", "POST"])
 def personnal_job_list(request, scope="character"):
-    emit_view_analytics_event(view_name="industry.personnal_job_list", request=request)
     is_fragment = request.method == "GET" and request.GET.get("fragment") == "1"
     owner_options: list[tuple[int, str]] = []
     scope_param = request.GET.get("scope")
@@ -2352,8 +2344,6 @@ def craft_bp(request, type_id):
 @indy_hub_access_required
 @login_required
 def craft_project(request, project_ref):
-    emit_view_analytics_event(view_name="industry.craft_project", request=request)
-
     try:
         normalized_project_ref = normalize_production_project_ref(project_ref)
     except ValueError:
@@ -2568,8 +2558,6 @@ def craft_project(request, project_ref):
 @indy_hub_permission_required("can_access_indy_hub")
 @login_required
 def craft_temp_project(request, temp_project_ref):
-    emit_view_analytics_event(view_name="industry.craft_temp_project", request=request)
-
     temp_state = get_temporary_project_workspace(request.user, temp_project_ref)
     if not temp_state:
         return redirect("indy_hub:production_simulations_list")
@@ -3054,9 +3042,6 @@ def _build_visible_copy_request_blueprint_entries(
 @indy_hub_permission_required("can_access_indy_hub")
 @login_required
 def bp_copy_request_page(request):
-    emit_view_analytics_event(
-        view_name="industry.bp_copy_request_page", request=request
-    )
     search = request.GET.get("search", "").strip()
     min_me = request.GET.get("min_me", "")
     min_te = request.GET.get("min_te", "")
@@ -3369,9 +3354,6 @@ def _normalize_structure_lookup_name(value: str | None) -> str:
 @indy_hub_permission_required("can_access_indy_hub")
 @login_required
 def bp_copy_fulfill_requests(request):
-    emit_view_analytics_event(
-        view_name="industry.bp_copy_fulfill_requests", request=request
-    )
     """List requests for blueprints the user owns and allows copy requests for."""
     from ..models import CharacterSettings
 
@@ -4505,7 +4487,6 @@ def bp_copy_fulfill_requests(request):
 @indy_hub_permission_required("can_manage_corp_bp_requests")
 @login_required
 def bp_copy_history(request):
-    emit_view_analytics_event(view_name="industry.bp_copy_history", request=request)
     """Show a simple history of copy requests and their acceptor (when known).
 
     Visibility is restricted to users with the `can_manage_corp_bp_requests` permission.
@@ -5147,7 +5128,6 @@ def bp_update_copy_request(request, request_id):
 @indy_hub_permission_required("can_access_indy_hub")
 @login_required
 def bp_copy_my_requests(request):
-    emit_view_analytics_event(view_name="industry.bp_copy_my_requests", request=request)
     """List copy requests made by the current user."""
     requested_filter = (request.GET.get("status") or "all").strip().lower()
     active_filter = requested_filter
@@ -5703,9 +5683,6 @@ def bp_chat_decide(request, chat_id: int):
 @indy_hub_access_required
 @login_required
 def production_simulations_list(request):
-    emit_view_analytics_event(
-        view_name="industry.production_simulations_list", request=request
-    )
     """
     Display the list of production simulations saved by the user.
     Return JSON when api=1 is included in the query string.
@@ -6894,11 +6871,6 @@ def _build_structure_registry_page_context(
 @indy_hub_access_required
 @login_required
 def industry_structure_add(request):
-    emit_view_analytics_event(
-        view_name="industry.structure_add",
-        request=request,
-    )
-
     if request.method == "POST":
         structure_form = IndustryStructureRegistryForm(request.POST)
         rig_formset = IndustryStructureRigFormSet(
@@ -6957,10 +6929,6 @@ def industry_structure_add(request):
 def industry_structure_edit(request, structure_id):
     structure = _get_accessible_industry_structure_or_404(request.user, structure_id)
     if structure.is_personal_copy():
-        emit_view_analytics_event(
-            view_name="industry.structure_personal_copy_edit",
-            request=request,
-        )
         if request.method == "POST":
             tax_form = IndustryStructureTaxProfileDuplicateForm(
                 request.POST,
@@ -7002,10 +6970,6 @@ def industry_structure_edit(request, structure_id):
     synced_editable_tax_fields = {
         field_name for field_name, _label in IndustryStructure.TAX_FIELD_LABELS
     }
-    emit_view_analytics_event(
-        view_name="industry.structure_edit",
-        request=request,
-    )
 
     if request.method == "POST":
         rig_formset = _build_structure_rig_formset(
@@ -7102,10 +7066,6 @@ def industry_structure_edit(request, structure_id):
 def industry_structure_duplicate(request, structure_id):
     source_structure = _get_accessible_industry_structure_or_404(
         request.user, structure_id
-    )
-    emit_view_analytics_event(
-        view_name="industry.structure_duplicate",
-        request=request,
     )
     suggested_personal_tag = _build_next_personal_structure_tag(
         request.user,
@@ -7206,10 +7166,6 @@ def industry_structure_duplicate(request, structure_id):
 @login_required
 def industry_structure_delete(request, structure_id):
     structure = _get_accessible_industry_structure_or_404(request.user, structure_id)
-    emit_view_analytics_event(
-        view_name="industry.structure_delete",
-        request=request,
-    )
 
     if request.method == "POST":
         structure_name = structure.display_name
@@ -7236,11 +7192,6 @@ def industry_structure_delete(request, structure_id):
 @indy_hub_access_required
 @login_required
 def industry_structure_registry(request):
-    emit_view_analytics_event(
-        view_name="industry.structure_registry",
-        request=request,
-    )
-
     if not sde_item_types_loaded():
         messages.warning(
             request,
@@ -7261,11 +7212,6 @@ def industry_structure_registry(request):
 @login_required
 @require_http_methods(["POST"])
 def industry_structure_bulk_import(request):
-    emit_view_analytics_event(
-        view_name="industry.structure_bulk_import",
-        request=request,
-    )
-
     bulk_import_form = IndustryStructureBulkImportForm(request.POST)
     if not bulk_import_form.is_valid():
         context = _build_structure_registry_page_context(request)
@@ -7323,11 +7269,6 @@ def industry_structure_bulk_import(request):
 @login_required
 @require_http_methods(["POST"])
 def industry_structure_bulk_update(request):
-    emit_view_analytics_event(
-        view_name="industry.structure_bulk_update",
-        request=request,
-    )
-
     bulk_tax_form = _build_bulk_tax_form(request.user, data=request.POST)
     if not bulk_tax_form.is_valid():
         context = _build_structure_registry_page_context(

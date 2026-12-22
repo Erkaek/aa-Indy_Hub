@@ -2,9 +2,10 @@
 
 # Django
 from django.contrib.auth import get_user_model
-from django.core.management.base import BaseCommand
+from django.core.management.base import BaseCommand, CommandError
 
 # AA Example App
+from indy_hub.app_settings import analytics_enabled
 from indy_hub.services.admin_user_status import rebuild_admin_user_statuses
 
 User = get_user_model()
@@ -18,6 +19,9 @@ class Command(BaseCommand):
         parser.add_argument("--batch-size", type=int, default=500)
 
     def handle(self, *args, **options):
+        if not analytics_enabled():
+            raise CommandError("This command requires INDY_HUB_ANALYTICS = True.")
+
         user_id = options.get("user_id")
         batch_size = max(25, min(int(options["batch_size"]), 1000))
         rebuilt_total = 0

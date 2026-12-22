@@ -89,7 +89,6 @@ from ..tasks.industry import (
     REQUIRED_CORPORATION_ROLES,
     request_manual_refresh,
 )
-from ..utils.analytics import emit_view_analytics_event
 from ..utils.eve import get_character_name, get_corporation_name, get_type_name
 from ..utils.token_status import (
     apply_token_validity_filter as _apply_token_validity_filter,
@@ -2374,7 +2373,6 @@ def _build_sde_readiness_context() -> dict[str, Any]:
 @indy_hub_access_required
 @login_required
 def index(request):
-    emit_view_analytics_event(view_name="user.index", request=request)
     context = _build_dashboard_context(request)
     context.update(
         build_nav_context(
@@ -2525,7 +2523,6 @@ def legacy_token_management_redirect(request):
 @indy_hub_access_required
 @login_required
 def token_management(request):
-    emit_view_analytics_event(view_name="user.token_management", request=request)
     next_url = request.session.pop("indy_hub_authorize_next", None)
     if next_url and url_has_allowed_host_and_scheme(
         next_url,
@@ -2993,7 +2990,6 @@ def authorize_all(request):
 @login_required
 @tokens_required(scopes=sorted({*BLUEPRINT_SCOPE_SET, *JOBS_SCOPE_SET}))
 def sync_all_tokens(request, tokens):
-    emit_view_analytics_event(view_name="user.sync_all_tokens", request=request)
     if Token:
         try:
             blueprint_tokens = (
@@ -3104,7 +3100,6 @@ def sync_all_tokens(request, tokens):
 @login_required
 @tokens_required(scopes=sorted(BLUEPRINT_SCOPE_SET))
 def sync_blueprints(request, tokens):
-    emit_view_analytics_event(view_name="user.sync_blueprints", request=request)
     if Token:
         try:
             blueprint_tokens = (
@@ -3162,7 +3157,6 @@ def sync_blueprints(request, tokens):
 @login_required
 @tokens_required(scopes=sorted(JOBS_SCOPE_SET))
 def sync_jobs(request, tokens):
-    emit_view_analytics_event(view_name="user.sync_jobs", request=request)
     if Token:
         try:
             jobs_tokens = (
@@ -3219,9 +3213,6 @@ def sync_jobs(request, tokens):
 @login_required
 @require_POST
 def toggle_job_notifications(request):
-    emit_view_analytics_event(
-        view_name="user.toggle_job_notifications", request=request
-    )
     payload: dict[str, object] = {}
     if request.body:
         try:
@@ -3346,9 +3337,6 @@ def toggle_job_notifications(request):
 @login_required
 @require_POST
 def toggle_corporation_job_notifications(request):
-    emit_view_analytics_event(
-        view_name="user.toggle_corporation_job_notifications", request=request
-    )
     if not request.user.has_perm("indy_hub.can_manage_corp_bp_requests"):
         return JsonResponse({"error": "forbidden"}, status=403)
 
@@ -3502,7 +3490,6 @@ def toggle_corporation_job_notifications(request):
 @login_required
 @require_POST
 def toggle_copy_sharing(request):
-    emit_view_analytics_event(view_name="user.toggle_copy_sharing", request=request)
     settings, _created = CharacterSettings.objects.get_or_create(
         user=request.user, character_id=0
     )
@@ -3652,9 +3639,6 @@ def toggle_copy_sharing(request):
 @login_required
 @require_POST
 def toggle_corporation_copy_sharing(request):
-    emit_view_analytics_event(
-        view_name="user.toggle_corporation_copy_sharing", request=request
-    )
     if not request.user.has_perm("indy_hub.can_manage_corp_bp_requests"):
         return JsonResponse({"error": "forbidden"}, status=403)
 
@@ -3735,9 +3719,6 @@ def toggle_corporation_copy_sharing(request):
 @login_required
 @require_POST
 def toggle_corporation_blueprint_catalog(request):
-    emit_view_analytics_event(
-        view_name="user.toggle_corporation_blueprint_catalog", request=request
-    )
     if not request.user.has_perm("indy_hub.can_manage_corp_bp_requests"):
         return JsonResponse({"error": "forbidden"}, status=403)
 
@@ -3818,9 +3799,6 @@ def toggle_corporation_blueprint_catalog(request):
 @login_required
 @require_POST
 def toggle_corporation_job_catalog(request):
-    emit_view_analytics_event(
-        view_name="user.toggle_corporation_job_catalog", request=request
-    )
     if not request.user.has_perm("indy_hub.can_manage_corp_bp_requests"):
         return JsonResponse({"error": "forbidden"}, status=403)
 
@@ -3966,7 +3944,6 @@ def onboarding_set_visibility(request):
 @indy_hub_access_required
 @login_required
 def production_simulations(request):
-    emit_view_analytics_event(view_name="user.production_simulations", request=request)
     return redirect_legacy_simulation(request)
 
 

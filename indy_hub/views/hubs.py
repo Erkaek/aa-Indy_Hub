@@ -36,7 +36,7 @@ from allianceauth.authentication.models import CharacterOwnership
 from allianceauth.services.hooks import get_extension_logger
 
 # Local
-from ..decorators import indy_hub_permission_required
+from ..decorators import analytics_required, indy_hub_permission_required
 from ..models import CharacterSettings, IndyHubUserUsage, MaterialExchangeSettings
 from ..services.admin_user_bulk_actions import detect_admin_user_reminder_problems
 from ..services.admin_user_visibility import (
@@ -53,7 +53,6 @@ from ..services.user_usage import (
 from ..services.user_usage_rollups import (
     build_indy_hub_global_usage_detail_from_rollups,
 )
-from ..utils.analytics import emit_view_analytics_event
 from .navigation import build_nav_context
 from .user import _build_settings_hub_context
 
@@ -615,7 +614,6 @@ def _build_settings_admin_users_context(user) -> dict[str, object]:
 @indy_hub_permission_required("can_access_indy_hub")
 @login_required
 def settings_hub(request):
-    emit_view_analytics_event(view_name="settings_hub", request=request)
     can_manage_corp = request.user.has_perm("indy_hub.can_manage_corp_bp_requests")
     can_view_corporation_bp = can_view_corporation_blueprints(request.user)
     can_view_corporation_jobs_flag = can_view_corporation_jobs(request.user)
@@ -662,12 +660,11 @@ def settings_hub(request):
     return render(request, "indy_hub/settings/hub.html", context)
 
 
+@analytics_required
 @indy_hub_permission_required("can_access_indy_hub")
 @login_required
 @require_GET
 def settings_admin_users(request):
-    emit_view_analytics_event(view_name="settings_admin_users", request=request)
-
     if not _settings_admin_users_scope_allowed(request.user):
         if request.GET.get("fragment") == "1":
             return JsonResponse({"error": "forbidden"}, status=403)
@@ -711,14 +708,11 @@ def settings_admin_users(request):
     return response
 
 
+@analytics_required
 @indy_hub_permission_required("can_access_indy_hub")
 @login_required
 @require_GET
 def settings_admin_users_global_usage_fragment(request):
-    emit_view_analytics_event(
-        view_name="settings_admin_users_global_usage_fragment", request=request
-    )
-
     if not _settings_admin_users_scope_allowed(request.user):
         return JsonResponse({"error": "forbidden"}, status=403)
 
@@ -738,14 +732,11 @@ def settings_admin_users_global_usage_fragment(request):
     return response
 
 
+@analytics_required
 @indy_hub_permission_required("can_access_indy_hub")
 @login_required
 @require_GET
 def settings_admin_users_usage_detail_fragment(request, user_id: int):
-    emit_view_analytics_event(
-        view_name="settings_admin_users_usage_detail_fragment", request=request
-    )
-
     if not _settings_admin_users_scope_allowed(request.user):
         return JsonResponse({"error": "forbidden"}, status=403)
 
@@ -777,6 +768,5 @@ def settings_admin_users_usage_detail_fragment(request, user_id: int):
 @login_required
 def test_darkly_theme(request):
     """Test page for darkly theme CSS overrides."""
-    emit_view_analytics_event(view_name="test_darkly_theme", request=request)
     logger.debug("Darkly theme test page accessed (user_id=%s)", request.user.id)
     return render(request, "indy_hub/test_darkly_theme.html")

@@ -14,6 +14,7 @@ from django.utils import timezone
 
 # AA Example App
 # Local
+from indy_hub.app_settings import analytics_enabled
 from indy_hub.models import IndyHubUsageDailyRollup, IndyHubUserUsage
 from indy_hub.services.user_usage import (
     USAGE_HISTORY_WINDOW_DAYS,
@@ -94,6 +95,8 @@ def _build_rollup_rows(
 
 def rebuild_indy_hub_usage_rollup(usage_id: int) -> int | None:
     """Idempotently replace one user's prepared counters from retained JSON."""
+    if not analytics_enabled():
+        return None
     with transaction.atomic():
         try:
             usage = IndyHubUserUsage.objects.select_for_update().get(pk=int(usage_id))
@@ -131,6 +134,8 @@ def increment_indy_hub_usage_rollups(
     mark_synced: bool,
 ) -> None:
     """Increment prepared counters while the caller holds the usage-row lock."""
+    if not analytics_enabled():
+        return
     start_day, end_day = _rollup_window()
     rollups = IndyHubUsageDailyRollup.objects.filter(usage=usage)
     rollups.filter(usage_day__lt=start_day).delete()

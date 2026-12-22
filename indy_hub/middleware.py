@@ -8,6 +8,7 @@ from django.utils.deprecation import MiddlewareMixin
 
 # AA Example App
 # Local
+from indy_hub.app_settings import analytics_enabled
 from indy_hub.services.user_usage import (
     is_usage_tracking_path_excluded,
     track_indy_hub_usage_once_per_request,
@@ -25,7 +26,9 @@ class IndyHubUsageTrackingMiddleware(MiddlewareMixin):
 
     @staticmethod
     def _is_enabled() -> bool:
-        return bool(getattr(settings, "INDY_HUB_USAGE_MIDDLEWARE_ENABLED", False))
+        return analytics_enabled() and bool(
+            getattr(settings, "INDY_HUB_USAGE_MIDDLEWARE_ENABLED", False)
+        )
 
     @staticmethod
     def _allowed_app_names() -> set[str]:

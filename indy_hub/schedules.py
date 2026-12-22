@@ -6,6 +6,8 @@ Celery periodic task configuration for indy_hub module
 # Celery
 from celery.schedules import crontab
 
+from .app_settings import analytics_enabled
+
 # Periodic task configuration for indy_hub
 INDY_HUB_BEAT_SCHEDULE = {
     "indy-hub-check-industry-rules": {
@@ -73,6 +75,17 @@ INDY_HUB_BEAT_SCHEDULE = {
         "options": {"priority": 7},
         "apply_offset": True,
     },
+    # Material Exchange combined cycle: sync -> validate -> check completed
+    "indy-hub-material-exchange-cycle": {
+        "task": "indy_hub.tasks.material_exchange_contracts.run_material_exchange_cycle",
+        "schedule": crontab(minute="*/5"),  # Every 5 minutes
+        "options": {"priority": 4},
+        "apply_offset": True,
+    },
+    # Removed: legacy `indy-hub-refresh-production-items` task (no longer needed with base eve_sde flow)
+}
+
+ANALYTICS_BEAT_SCHEDULE = {
     "indy-hub-rebuild-admin-user-statuses": {
         "task": "indy_hub.tasks.housekeeping.rebuild_admin_user_statuses",
         "schedule": crontab(hour=4, minute=15),
@@ -85,12 +98,11 @@ INDY_HUB_BEAT_SCHEDULE = {
         "options": {"priority": 8},
         "apply_offset": True,
     },
-    # Material Exchange combined cycle: sync -> validate -> check completed
-    "indy-hub-material-exchange-cycle": {
-        "task": "indy_hub.tasks.material_exchange_contracts.run_material_exchange_cycle",
-        "schedule": crontab(minute="*/5"),  # Every 5 minutes
-        "options": {"priority": 4},
-        "apply_offset": True,
-    },
-    # Removed: legacy `indy-hub-refresh-production-items` task (no longer needed with base eve_sde flow)
 }
+
+
+def get_beat_schedule():
+    """Return only the schedules enabled for this installation."""
+    if analytics_enabled():
+        return INDY_HUB_BEAT_SCHEDULE | ANALYTICS_BEAT_SCHEDULE
+    return INDY_HUB_BEAT_SCHEDULE.copy()

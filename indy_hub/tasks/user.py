@@ -33,7 +33,6 @@ from ..services.esi_client import (
     get_rate_limit_reset_seconds,
     shared_client,
 )
-from ..utils.analytics import emit_analytics_event
 from ..utils.db_retry import update_or_create_with_mysql_retry
 from ..utils.menu_badge import (
     MENU_BADGE_CACHE_TTL_SECONDS,
@@ -157,11 +156,6 @@ def update_character_roles_for_character(
         },
         logger=logger,
     )
-    emit_analytics_event(
-        task="user.update_character_roles",
-        label="updated",
-        result="success",
-    )
     return {"status": "updated"}
 
 
@@ -210,12 +204,6 @@ def update_user_roles_snapshots(user_id: int) -> dict[str, int]:
         else:
             skipped += 1
 
-    emit_analytics_event(
-        task="user.update_user_roles_snapshots",
-        label="completed",
-        result="success" if failures == 0 else "warning",
-        value=max(updated, 1),
-    )
     return {"updated": updated, "skipped": skipped, "failures": failures}
 
 

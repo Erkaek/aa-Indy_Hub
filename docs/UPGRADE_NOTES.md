@@ -2,6 +2,58 @@
 
 Follow the procedure for your installed version below.
 
+## Upgrading from 1.19.0 to 1.19.1
+
+**User admin and local usage tracking are now disabled by default.** This also
+applies if you previously enabled the optional usage middleware. Decide whether
+to keep collecting local usage before restarting your installation.
+
+- To keep **Settings → User admin**, add the following line to `local.py`
+  (`conf/local.py` for Docker) on the web, worker and Beat services.
+
+  ```python
+  INDY_HUB_ANALYTICS = True
+  ```
+
+- To stop collection, omit the setting or use `INDY_HUB_ANALYTICS = False`.
+  Only the Python boolean `True` enables it.
+
+The change requires no new database migration. Follow your normal package or
+image update procedure and restart the web service, all Celery workers and
+Celery Beat with the same configuration. Beat reconciles the two reporting
+schedules on startup. No manual schedule edits are needed.
+
+### Check the result
+
+- **Disabled** — Even superusers see no User admin link. Direct requests to
+  `/indy_hub/settings/admin-users/` and its data, CSV and maintenance endpoints
+  return 404. Indy Hub stops recording visits and updating account diagnostics
+  and daily summaries. Queued rebuilds skip their work and the two manual
+  rebuild commands report that analytics are disabled.
+
+- **Enabled** — Open **Settings → User admin** as a superuser and load
+  **Usage overview**. The console includes per-user activity, 30-day charts,
+  account diagnostics, exports and maintenance actions. Existing users may
+  show pending or outdated diagnostics until the daily refresh runs.
+  To refresh immediately after enabling, run these optional commands in your
+  Alliance Auth environment.
+
+  ```bash
+  python manage.py rebuild_admin_user_statuses
+  python manage.py rebuild_indy_hub_usage_rollups
+  ```
+
+Turning the feature off leaves stored history intact. Re-enabling resumes
+collection and uses retained history within the reporting window. Visits made
+while disabled cannot be recovered. Industry sync, Material Exchange records
+and Alliance Auth's native administration remain available as before.
+
+In both modes, Indy Hub stops sending custom page, API and task events through
+Alliance Auth analytics ([#203](https://github.com/Erkaek/aa-Indy_Hub/issues/203)).
+The upgrade leaves any messages already queued by older versions alone.
+Alliance Auth's own reporting settings still control its native installation
+statistics, including whether the extension is reported as installed.
+
 ## Upgrading from 1.18.3 to 1.19.0
 
 Requires Alliance Auth 5, Python 3.12+, Django 5.2.20 or newer in the 5.2 series,
@@ -77,6 +129,7 @@ additional prerequisites below, then follow that same procedure once.
 
 | Current version   | Instructions                                              |
 | ----------------- | --------------------------------------------------------- |
+| `1.19.0`          | [Upgrade from 1.19.0](#upgrading-from-1190-to-1191)       |
 | `1.18.3`          | [Upgrade from 1.18.3](#upgrading-from-1183-to-1190)       |
 | `1.18.2`          | [Upgrade from 1.18.2](#upgrade-from-1182)                 |
 | `1.17.x`          | [Upgrade from 1.17.x](#upgrade-from-117x)                 |
@@ -93,8 +146,8 @@ additional prerequisites below, then follow that same procedure once.
 
 There are no extra commands. Run the standard upgrade.
 
-After restart, the new administration statistics are prepared automatically
-and may take a few minutes to appear.
+From 1.19.1 onward, [opt in to local analytics](#upgrading-from-1190-to-1191)
+to keep the administration statistics. Preparation can take a few minutes.
 
 Personal crafting projects continue to use personal blueprints only. If you
 want users to be able to choose authorized corporation blueprints as a fallback,

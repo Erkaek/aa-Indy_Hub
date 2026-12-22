@@ -1,8 +1,5 @@
 """Public navigation contracts for retired single-blueprint simulations."""
 
-# Standard Library
-from unittest.mock import patch
-
 # Django
 from django.contrib import messages
 from django.contrib.auth.models import Permission, User
@@ -63,7 +60,7 @@ class LegacySimulationRouteTests(TestCase):
                 self.assertEqual(resolve(url).url_name, name)
                 self.assertEqual(resolve(url).func.__name__, name)
 
-    def test_methods_ids_messages_and_analytics_preserve_navigation_only(self):
+    def test_methods_ids_and_messages_preserve_navigation_only(self):
         before = self._snapshot()
         target = reverse("indy_hub:production_simulations_list")
         for name in ROUTES:
@@ -82,13 +79,7 @@ class LegacySimulationRouteTests(TestCase):
                     "DELETE",
                     "OPTIONS",
                 ]:
-                    with (
-                        self.subTest(route=name, identifier=identifier, method=method),
-                        patch("indy_hub.views.user.emit_view_analytics_event") as event,
-                        patch(
-                            "indy_hub.views.industry.emit_view_analytics_event"
-                        ) as industry_event,
-                    ):
+                    with self.subTest(route=name, identifier=identifier, method=method):
                         self.client.cookies.pop("messages", None)
                         response = self.client.generic(
                             method,
@@ -104,14 +95,6 @@ class LegacySimulationRouteTests(TestCase):
                             [(m.level, str(m)) for m in notices],
                             [(messages.INFO, NOTICE)],
                         )
-                        if name == "production_simulations":
-                            event.assert_called_once_with(
-                                view_name="user.production_simulations",
-                                request=response.wsgi_request,
-                            )
-                        else:
-                            event.assert_not_called()
-                        industry_event.assert_not_called()
                         self.assertEqual(self._snapshot(), before)
 
     def test_anonymous_and_missing_permission_keep_their_refusals(self):
@@ -122,10 +105,7 @@ class LegacySimulationRouteTests(TestCase):
                 client.force_login(user)
             for name in ROUTES:
                 for method in ["GET", "POST"]:
-                    with (
-                        self.subTest(user=user, route=name, method=method),
-                        patch("indy_hub.views.user.emit_view_analytics_event") as event,
-                    ):
+                    with self.subTest(user=user, route=name, method=method):
                         response = client.generic(
                             method, self._url(name, self.project.pk)
                         )
@@ -134,7 +114,6 @@ class LegacySimulationRouteTests(TestCase):
                             self.assertTrue(
                                 response.url.startswith(reverse("auth_login_user"))
                             )
-                        event.assert_not_called()
         self.assertEqual(self._snapshot(), before)
 
     def test_unsafe_requests_still_require_csrf(self):

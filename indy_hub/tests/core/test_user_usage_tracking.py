@@ -34,6 +34,7 @@ def _grant_permission(user: User, codename: str) -> None:
     user.user_permissions.add(permission)
 
 
+@override_settings(INDY_HUB_ANALYTICS=True)
 class IndyHubUserUsageModelTests(TestCase):
     def setUp(self) -> None:
         self.user = User.objects.create_user("usage_user", password="secret123")
@@ -295,6 +296,7 @@ class IndyHubUserUsageModelTests(TestCase):
         self.assertEqual(int(detail["active_user_count_30d"]), 1)
 
 
+@override_settings(INDY_HUB_ANALYTICS=True)
 class IndyHubUsageDecoratorHookTests(TestCase):
     def setUp(self) -> None:
         self.factory = RequestFactory()
@@ -379,6 +381,7 @@ class IndyHubUsageDecoratorHookTests(TestCase):
         self.assertEqual(response.status_code, 403)
 
 
+@override_settings(INDY_HUB_ANALYTICS=True)
 class IndyHubUsageMiddlewareTests(TestCase):
     def setUp(self) -> None:
         self.factory = RequestFactory()
@@ -461,6 +464,7 @@ class IndyHubUsageMiddlewareTests(TestCase):
         self.assertFalse(IndyHubUserUsage.objects.filter(user=self.user).exists())
 
 
+@override_settings(INDY_HUB_ANALYTICS=True)
 class IndyHubUsageServiceHookTests(TestCase):
     def setUp(self) -> None:
         self.factory = RequestFactory()
