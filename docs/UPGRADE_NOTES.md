@@ -16,6 +16,12 @@ before resolving discrepancies. Manual assignment requires a cached contract and
 uses the same checks. Existing duplicate links are preserved for review. The
 update does not rewrite past transactions or recalculate historical balances.
 
+If an inventory refresh fails, the buy page keeps the last known quantities
+and shows when stock was last synchronized. A price update alone no longer
+changes that time. Check corporation asset access if prompted, or wait for
+the indicated ESI retry delay. A complete inventory with no items in the
+configured hangars still clears the corresponding stock.
+
 These changes require no database migration, new dependency or settings change.
 After installing the update, restart the web service, Celery workers and Beat
 on the same version.
