@@ -9,6 +9,10 @@ Entries should stay short and grouped by meaningful outcomes. Each release shoul
 
 ## [Unreleased]
 
+### Changed
+
+- Indy Hub now reads the paths of all 18 ESI operations from django-esi's OpenAPI specification. Existing rate-limit cooldowns remain valid for unchanged paths.
+
 ## [1.19.1] - 2026-12-23
 
 Indy Hub 1.19.1 improves readability in Darkly and Flatly and makes local usage tracking optional on both new and existing installations.

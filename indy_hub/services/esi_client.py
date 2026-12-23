@@ -5,6 +5,7 @@ from __future__ import annotations
 # Standard Library
 import math
 import time
+from collections.abc import Callable
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
@@ -36,6 +37,7 @@ from esi.exceptions import (
     HTTPServerError,
 )
 from esi.models import Token
+from esi.openapi_clients import EsiOperation
 from esi.rate_limiting import ESIRateLimitBucket, ESIRateLimits, interval_to_seconds
 
 # Alliance Auth (External Libs)
@@ -114,6 +116,19 @@ class ESIForbiddenError(ESIClientError):
 
 class ESIUnmodifiedError(ESIClientError):
     """Raised when ESI responds with HTTP 304 (Not Modified)."""
+
+
+def _operation_endpoint(operation: EsiOperation, params: dict[str, int]) -> str:
+    """Render only OpenAPI path parameters for existing cooldown keys and logs."""
+    path = operation.url
+    if not isinstance(path, str) or not path.startswith("/"):
+        raise ESIClientError("Invalid ESI operation path")
+    for name, value in params.items():
+        path = path.replace("{" + name + "}", str(value))
+    if "{" in path or "}" in path:
+        raise ESIClientError(f"Unresolved ESI path parameters for {operation.url}")
+    # Indy Hub has always keyed endpoint metadata with a trailing slash.
+    return path.rstrip("/") + "/"
 
 
 def _positive_seconds(value, *, http_date: bool = False) -> float | None:
@@ -252,11 +267,14 @@ class ESIClient:
 
     def __init__(self) -> None:
         self.provider = esi_provider
+        self._client_loaded = False
 
     @property
     def client(self):
         """Lazily materialize the django-esi OpenAPI client on first access."""
-        return self.provider.client
+        client = self.provider.client
+        self._client_loaded = True
+        return client
 
     @contextmanager
     def _native_rate_limits(
@@ -611,10 +629,8 @@ class ESIClient:
         endpoint: str | None,
         *,
         throttle_key: str | None = None,
+        check_only: bool = False,
     ) -> None:
-        # Lists and public station lookups need the same global outage guard as
-        # scalar calls. This check also applies before a native response cache hit.
-        self._enforce_tranquility_cooldown(endpoint)
         self._enforce_rate_limit_cooldown(
             endpoint=endpoint,
             throttle_key=throttle_key,
@@ -637,11 +653,19 @@ class ESIClient:
         else:
             cache_key = f"{_SCOPE_THROTTLE_PREFIX}:{scope_key}:{minute_bucket}"
 
-        if cache.add(cache_key, 1, timeout=_SCOPE_THROTTLE_TIMEOUT_SECONDS):
+        if not check_only and cache.add(
+            cache_key, 1, timeout=_SCOPE_THROTTLE_TIMEOUT_SECONDS
+        ):
             return
 
         try:
-            used = int(cache.incr(cache_key))
+            # Check cold requests without reserving a slot until the endpoint
+            # cooldown has also passed. The final increment stays atomic.
+            used = (
+                int(cache.get(cache_key, 0)) + 1
+                if check_only
+                else int(cache.incr(cache_key))
+            )
         except Exception as exc:  # pragma: no cover - cache backend edge case
             logger.warning(
                 "Task scope throttle counter failed for scope %s on %s; applying conservative backoff: %s",
@@ -685,11 +709,47 @@ class ESIClient:
         throttle_key: str | None = None,
     ) -> None:
         """Public wrapper for task-side scope throttling."""
+        self._enforce_tranquility_cooldown(endpoint)
         self._enforce_task_scope_budget(
             scope,
             endpoint,
             throttle_key=throttle_key,
         )
+
+    def _prepare_operation(
+        self,
+        get_operation: Callable[[], EsiOperation],
+        *,
+        params: dict[str, int] | None = None,
+        scope: str | None = None,
+        throttle_key: str | None = "public",
+        require_token_for: int | None = None,
+    ) -> tuple[EsiOperation, str]:
+        # A cold provider may need to load the spec. Check the outage guard
+        # before touching it. Keep the mutable operation local to this request.
+        self._enforce_tranquility_cooldown(None)
+        if scope and not self._client_loaded:
+            self._enforce_task_scope_budget(
+                scope, None, throttle_key=throttle_key, check_only=True
+            )
+            # List requests select a valid token after the cooldown check.
+            # Reject missing grants locally without triggering an OAuth refresh.
+            if (
+                require_token_for is not None
+                and not self._scoped_tokens(require_token_for, scope).exists()
+            ):
+                raise ESITokenError(
+                    f"No valid token for character {require_token_for} and scope {scope}"
+                )
+        try:
+            operation = get_operation()
+            endpoint = _operation_endpoint(operation, params or {})
+        except (*_DJANGO_ESI_RATE_LIMIT_ERRORS, ESIClientError):
+            raise
+        except Exception as exc:
+            raise ESIClientError(f"Unable to prepare ESI operation: {exc}") from exc
+        self._enforce_task_scope_budget(scope, endpoint, throttle_key=throttle_key)
+        return operation, endpoint
 
     def fetch_character_blueprints(
         self, character_id: int, *, force_refresh: bool = False
@@ -698,10 +758,7 @@ class ESIClient:
         return self._fetch_list(
             character_id=character_id,
             scope="esi-characters.read_blueprints.v1",
-            endpoint=f"/characters/{character_id}/blueprints/",
-            operation=lambda **kwargs: self.client.Character.GetCharactersCharacterIdBlueprints(
-                **kwargs
-            ),
+            get_operation=lambda: self.client.Character.GetCharactersCharacterIdBlueprints,
             params={"character_id": character_id},
             force_refresh=force_refresh,
         )
@@ -713,10 +770,7 @@ class ESIClient:
         return self._fetch_list(
             character_id=character_id,
             scope="esi-industry.read_character_jobs.v1",
-            endpoint=f"/characters/{character_id}/industry/jobs/",
-            operation=lambda **kwargs: self.client.Industry.GetCharactersCharacterIdIndustryJobs(
-                **kwargs
-            ),
+            get_operation=lambda: self.client.Industry.GetCharactersCharacterIdIndustryJobs,
             paginated=False,
             params={"character_id": character_id},
             throttle_key=f"char:{int(character_id)}",
@@ -735,27 +789,13 @@ class ESIClient:
             character_id, "esi-skills.read_skills.v1"
         )
 
-        def operation(token):
-            try:
-                return self.client.Skills.GetCharactersCharacterIdSkills(
-                    character_id=int(character_id), token=token, **request_kwargs
-                )
-            except AttributeError as exc:
-                raise ESIClientError("ESI skills operation unavailable") from exc
-
-        request_kwargs = {"If-None-Match": ""} if force_refresh else {}
-        results_kwargs = (
-            {"use_etag": False, "force_refresh": True} if force_refresh else None
-        )
-
         payload = self._call_authed(
             token_obj,
             character_id=int(character_id),
-            endpoint=f"/characters/{int(character_id)}/skills/",
+            get_operation=lambda: self.client.Skills.GetCharactersCharacterIdSkills,
+            params={"character_id": int(character_id)},
             scope="esi-skills.read_skills.v1",
-            throttle_key=f"char:{int(character_id)}",
-            results_kwargs=results_kwargs,
-            operation=operation,
+            force_refresh=force_refresh,
         )
 
         if isinstance(payload, dict):
@@ -763,9 +803,7 @@ class ESIClient:
         coerced = self._coerce_mapping(payload)
         if isinstance(coerced, dict):
             return coerced
-        raise ESIClientError(
-            "ESI /characters/{character_id}/skills returned an unexpected payload"
-        )
+        raise ESIClientError("ESI character skills returned an unexpected payload")
 
     def fetch_corporation_blueprints(
         self,
@@ -778,10 +816,7 @@ class ESIClient:
         return self._fetch_list(
             character_id=character_id,
             scope="esi-corporations.read_blueprints.v1",
-            endpoint=f"/corporations/{corporation_id}/blueprints/",
-            operation=lambda **kwargs: self.client.Corporation.GetCorporationsCorporationIdBlueprints(
-                **kwargs
-            ),
+            get_operation=lambda: self.client.Corporation.GetCorporationsCorporationIdBlueprints,
             params={"corporation_id": corporation_id},
             force_refresh=force_refresh,
         )
@@ -797,10 +832,7 @@ class ESIClient:
         return self._fetch_list(
             character_id=character_id,
             scope="esi-industry.read_corporation_jobs.v1",
-            endpoint=f"/corporations/{corporation_id}/industry/jobs/",
-            operation=lambda **kwargs: self.client.Industry.GetCorporationsCorporationIdIndustryJobs(
-                **kwargs
-            ),
+            get_operation=lambda: self.client.Industry.GetCorporationsCorporationIdIndustryJobs,
             params={"corporation_id": corporation_id},
             throttle_key=f"char:{int(character_id)}",
             force_refresh=force_refresh,
@@ -817,33 +849,20 @@ class ESIClient:
         token_obj = token_obj or self._get_token(
             character_id, "esi-characters.read_corporation_roles.v1"
         )
-        request_kwargs = {}
-        if force_refresh:
-            request_kwargs["If-None-Match"] = ""
-
-        results_kwargs = (
-            {"use_etag": False, "force_refresh": True} if force_refresh else None
-        )
         payload = self._call_authed(
             token_obj,
             character_id=character_id,
-            endpoint=f"/characters/{character_id}/roles/",
+            get_operation=lambda: self.client.Character.GetCharactersCharacterIdRoles,
+            params={"character_id": character_id},
             scope="esi-characters.read_corporation_roles.v1",
-            results_kwargs=results_kwargs,
-            operation=lambda token: self.client.Character.GetCharactersCharacterIdRoles(
-                character_id=character_id,
-                token=token,
-                **request_kwargs,
-            ),
+            force_refresh=force_refresh,
         )
         if isinstance(payload, dict):
             return payload
         coerced = self._coerce_mapping(payload)
         if isinstance(coerced, dict):
             return coerced
-        raise ESIClientError(
-            "ESI /characters/{character_id}/roles returned an unexpected payload"
-        )
+        raise ESIClientError("ESI character roles returned an unexpected payload")
 
     def fetch_corporation_divisions(
         self,
@@ -858,23 +877,13 @@ class ESIClient:
             int(character_id),
             "esi-corporations.read_divisions.v1",
         )
-        request_kwargs = {"If-None-Match": ""} if force_refresh else {}
-        results_kwargs = (
-            {"use_etag": False, "force_refresh": True} if force_refresh else None
-        )
-
         payload = self._call_authed(
             token_obj,
             character_id=int(character_id),
-            endpoint=f"/corporations/{int(corporation_id)}/divisions/",
+            get_operation=lambda: self.client.Corporation.GetCorporationsCorporationIdDivisions,
+            params={"corporation_id": int(corporation_id)},
             scope="esi-corporations.read_divisions.v1",
-            throttle_key=f"char:{int(character_id)}",
-            results_kwargs=results_kwargs,
-            operation=lambda token: self.client.Corporation.GetCorporationsCorporationIdDivisions(
-                corporation_id=int(corporation_id),
-                token=token,
-                **request_kwargs,
-            ),
+            force_refresh=force_refresh,
         )
 
         if isinstance(payload, dict):
@@ -882,9 +891,7 @@ class ESIClient:
         coerced = self._coerce_mapping(payload)
         if isinstance(coerced, dict):
             return coerced
-        raise ESIClientError(
-            "ESI /corporations/{corporation_id}/divisions returned an unexpected payload"
-        )
+        raise ESIClientError("ESI corporation divisions returned an unexpected payload")
 
     def fetch_structure_name(
         self, structure_id: int, character_id: int | None = None
@@ -908,34 +915,23 @@ class ESIClient:
             )
             return None
 
-        try:
-            payload = self._call_authed(
+        def fetch(*, force_refresh=False):
+            return self._call_authed(
                 token_obj,
                 character_id=int(character_id),
                 structure_id=int(structure_id),
-                endpoint=f"/universe/structures/{int(structure_id)}/",
                 scope="esi-universe.read_structures.v1",
-                results_kwargs={"use_etag": False},
-                operation=lambda token: self.client.Universe.GetUniverseStructuresStructureId(
-                    structure_id=int(structure_id),
-                    token=token,
-                ),
+                get_operation=lambda: self.client.Universe.GetUniverseStructuresStructureId,
+                params={"structure_id": int(structure_id)},
+                use_etag=False,
+                force_refresh=force_refresh,
             )
+
+        try:
+            payload = fetch()
         except ESIUnmodifiedError:
             try:
-                payload = self._call_authed(
-                    token_obj,
-                    character_id=int(character_id),
-                    structure_id=int(structure_id),
-                    endpoint=f"/universe/structures/{int(structure_id)}/",
-                    scope="esi-universe.read_structures.v1",
-                    results_kwargs={"use_etag": False, "force_refresh": True},
-                    operation=lambda token: self.client.Universe.GetUniverseStructuresStructureId(
-                        structure_id=int(structure_id),
-                        token=token,
-                        **{"If-None-Match": ""},
-                    ),
-                )
+                payload = fetch(force_refresh=True)
             except ESIForbiddenError:
                 raise
             except ESITokenError:
@@ -964,11 +960,12 @@ class ESIClient:
         Only schema errors on an actual 200 response can use that same body.
         Transport failures and 304 responses never become empty price data.
         """
-        endpoint = "/markets/prices/"
         throttle_key = "public-market-prices"
-        self._enforce_task_scope_budget(None, endpoint, throttle_key=throttle_key)
+        native, endpoint = self._prepare_operation(
+            lambda: self.client.Market.GetMarketsPrices, throttle_key=throttle_key
+        )
         try:
-            operation = self.client.Market.GetMarketsPrices()
+            operation = native()
             with self._native_rate_limits(endpoint, throttle_key, operation=operation):
                 try:
                     _, response = operation.result(
@@ -1025,23 +1022,21 @@ class ESIClient:
             response=response, endpoint=endpoint, throttle_key=throttle_key
         )
         if not isinstance(payload, list):
-            raise ESIClientError("ESI /markets/prices/ returned a non-list body")
+            raise ESIClientError(f"ESI {endpoint} returned a non-list body")
         return payload
 
     def fetch_industry_systems(self, *, force_refresh: bool = False) -> list[dict]:
         """Fetch public industry system cost indices from ESI."""
-        self._enforce_task_scope_budget(
-            None, "/industry/systems/", throttle_key="public"
+        native, endpoint = self._prepare_operation(
+            lambda: self.client.Industry.GetIndustrySystems
         )
         results_kwargs = None
         if force_refresh:
             results_kwargs = {"use_etag": False, "force_refresh": True}
 
         try:
-            operation_call = self.client.Industry.GetIndustrySystems()
-            with self._native_rate_limits(
-                "/industry/systems/", operation=operation_call
-            ):
+            operation_call = native()
+            with self._native_rate_limits(endpoint, operation=operation_call):
                 if results_kwargs is None:
                     payload = operation_call.result()
                 else:
@@ -1049,20 +1044,16 @@ class ESIClient:
         except HTTPNotModified:
             return []
         except _HTTP_ERROR_TYPES as exc:
-            self._handle_http_error(
-                exc, endpoint="/industry/systems/", throttle_key="public"
-            )
+            self._handle_http_error(exc, endpoint=endpoint, throttle_key="public")
             raise
         except _DJANGO_ESI_RATE_LIMIT_ERRORS:
             raise
         except Exception as exc:
-            raise ESIClientError(
-                f"ESI request failed for /industry/systems/: {exc}"
-            ) from exc
+            raise ESIClientError(f"ESI request failed for {endpoint}: {exc}") from exc
 
         if not isinstance(payload, list):
             raise ESIClientError(
-                f"ESI /industry/systems/ returned an unexpected payload type: {type(payload)}"
+                f"ESI {endpoint} returned an unexpected payload type: {type(payload)}"
             )
         return [self._coerce_mapping(item) for item in payload]
 
@@ -1071,19 +1062,20 @@ class ESIClient:
         *,
         character_id: int,
         scope: str,
-        endpoint: str,
-        operation,
+        get_operation: Callable[[], EsiOperation],
         paginated: bool = True,
-        params: dict,
+        params: dict[str, int],
         throttle_key: str | None = None,
         force_refresh: bool = False,
     ) -> list[dict]:
         if throttle_key is None and character_id:
             throttle_key = f"char:{int(character_id)}"
-        self._enforce_task_scope_budget(
-            scope,
-            endpoint,
+        operation, endpoint = self._prepare_operation(
+            get_operation,
+            params=params,
+            scope=scope,
             throttle_key=throttle_key,
+            require_token_for=character_id,
         )
         token_obj = self._get_token(character_id, scope)
         self._validate_token_context(token_obj, character_id=character_id, scope=scope)
@@ -1147,7 +1139,7 @@ class ESIClient:
         payload = [self._coerce_mapping(item) for item in payload]
         if paginated:
             self._validate_paginated_last_modified(
-                operation_fn=operation,
+                operation_fn=lambda **kwargs: get_operation()(**kwargs),
                 params=params,
                 token_obj=token_obj,
                 request_kwargs=request_kwargs,
@@ -1335,10 +1327,15 @@ class ESIClient:
                 f"No eligible token for character {character_id} and scope {scope}"
             )
 
+    @staticmethod
+    def _scoped_tokens(character_id: int, scope: str):
+        return Token.objects.filter(character_id=int(character_id)).require_scopes(
+            [scope]
+        )
+
     def _get_token(self, character_id: int, scope: str) -> Token:
         token = (
-            Token.objects.filter(character_id=int(character_id))
-            .require_scopes([scope])
+            self._scoped_tokens(character_id, scope)
             .require_valid()
             .order_by("-created")
             .first()
@@ -1359,10 +1356,7 @@ class ESIClient:
         return self._fetch_list(
             character_id=character_id,
             scope="esi-contracts.read_corporation_contracts.v1",
-            endpoint=f"/corporations/{corporation_id}/contracts/",
-            operation=lambda **kwargs: self.client.Contracts.GetCorporationsCorporationIdContracts(
-                **kwargs
-            ),
+            get_operation=lambda: self.client.Contracts.GetCorporationsCorporationIdContracts,
             params={"corporation_id": corporation_id},
             force_refresh=force_refresh,
         )
@@ -1378,10 +1372,7 @@ class ESIClient:
         return self._fetch_list(
             character_id=character_id,
             scope="esi-contracts.read_corporation_contracts.v1",
-            endpoint=f"/corporations/{corporation_id}/contracts/{contract_id}/items/",
-            operation=lambda **kwargs: self.client.Contracts.GetCorporationsCorporationIdContractsContractIdItems(
-                **kwargs
-            ),
+            get_operation=lambda: self.client.Contracts.GetCorporationsCorporationIdContractsContractIdItems,
             paginated=False,
             params={"corporation_id": corporation_id, "contract_id": contract_id},
             force_refresh=force_refresh,
@@ -1392,10 +1383,7 @@ class ESIClient:
         return self._fetch_list(
             character_id=character_id,
             scope="esi-contracts.read_character_contracts.v1",
-            endpoint=f"/characters/{character_id}/contracts/",
-            operation=lambda **kwargs: self.client.Contracts.GetCharactersCharacterIdContracts(
-                **kwargs
-            ),
+            get_operation=lambda: self.client.Contracts.GetCharactersCharacterIdContracts,
             params={"character_id": character_id},
         )
 
@@ -1408,10 +1396,7 @@ class ESIClient:
         return self._fetch_list(
             character_id=character_id,
             scope="esi-contracts.read_character_contracts.v1",
-            endpoint=f"/characters/{character_id}/contracts/{contract_id}/items/",
-            operation=lambda **kwargs: self.client.Contracts.GetCharactersCharacterIdContractsContractIdItems(
-                **kwargs
-            ),
+            get_operation=lambda: self.client.Contracts.GetCharactersCharacterIdContractsContractIdItems,
             paginated=False,
             params={"character_id": character_id, "contract_id": contract_id},
         )
@@ -1427,10 +1412,7 @@ class ESIClient:
         return self._fetch_list(
             character_id=character_id,
             scope="esi-assets.read_corporation_assets.v1",
-            endpoint=f"/corporations/{corporation_id}/assets/",
-            operation=lambda **kwargs: self.client.Assets.GetCorporationsCorporationIdAssets(
-                **kwargs
-            ),
+            get_operation=lambda: self.client.Assets.GetCorporationsCorporationIdAssets,
             params={"corporation_id": corporation_id},
             force_refresh=force_refresh,
         )
@@ -1445,10 +1427,7 @@ class ESIClient:
         return self._fetch_list(
             character_id=character_id,
             scope="esi-assets.read_assets.v1",
-            endpoint=f"/characters/{character_id}/assets/",
-            operation=lambda **kwargs: self.client.Assets.GetCharactersCharacterIdAssets(
-                **kwargs
-            ),
+            get_operation=lambda: self.client.Assets.GetCharactersCharacterIdAssets,
             params={"character_id": character_id},
             force_refresh=force_refresh,
         )
@@ -1464,10 +1443,7 @@ class ESIClient:
         return self._fetch_list(
             character_id=character_id,
             scope="esi-corporations.read_structures.v1",
-            endpoint=f"/corporations/{corporation_id}/structures/",
-            operation=lambda **kwargs: self.client.Corporation.GetCorporationsCorporationIdStructures(
-                **kwargs
-            ),
+            get_operation=lambda: self.client.Corporation.GetCorporationsCorporationIdStructures,
             params={"corporation_id": corporation_id},
             force_refresh=force_refresh,
         )
@@ -1482,7 +1458,7 @@ class ESIClient:
         return resolve_static_location_names([int(station_id)]).get(int(station_id))
 
     def resolve_ids_to_names(self, ids: list[int]) -> dict[int, str]:
-        """Resolve static locations locally and other IDs via public /universe/names/.
+        """Resolve static locations locally and other IDs via the public names operation.
 
         Static location misses never fall back to ESI. Private structures use
         their scoped endpoint.
@@ -1506,18 +1482,25 @@ class ESIClient:
         if not ids:
             return static_names
 
-        self._enforce_task_scope_budget(None, "/universe/names/", throttle_key="public")
+        def get_operation():
+            return self.client.Universe.PostUniverseNames
+
+        try:
+            operation, endpoint = self._prepare_operation(get_operation)
+        except ESIClientError as exc:
+            logger.warning("Resolve IDs request failed: %s", exc)
+            return static_names
 
         # ESI accepts max 1000 IDs per request
         result: dict[int, str] = dict(static_names)
-        for batch in chunks(ids, 1000):
+        for index, batch in enumerate(chunks(ids, 1000)):
             try:
                 # django-esi 10.1 removes body before constructing its cache key.
                 # Different ID batches must never share a cached POST response.
-                operation_call = self.client.Universe.PostUniverseNames(body=batch)
-                with self._native_rate_limits(
-                    "/universe/names/", operation=operation_call
-                ):
+                if index:
+                    operation = get_operation()
+                operation_call = operation(body=batch)
+                with self._native_rate_limits(endpoint, operation=operation_call):
                     payload = operation_call.result(
                         use_etag=False, use_cache=False, store_cache=False
                     )
@@ -1540,7 +1523,7 @@ class ESIClient:
                     continue
                 self._handle_http_error(
                     exc,
-                    endpoint="/universe/names/",
+                    endpoint=endpoint,
                 )
                 continue
             except Exception as exc:
@@ -1553,7 +1536,7 @@ class ESIClient:
                     if "id" in item and "name" in item:
                         result[int(item["id"])] = str(item["name"])
             except (ValueError, KeyError, TypeError) as exc:
-                logger.warning("Invalid payload from /universe/names/: %s", exc)
+                logger.warning("Invalid payload from %s: %s", endpoint, exc)
 
         return result
 
@@ -1563,17 +1546,18 @@ class ESIClient:
         *,
         character_id: int | None = None,
         structure_id: int | None = None,
-        endpoint: str | None = None,
-        scope: str | None = None,
+        scope: str,
         throttle_key: str | None = None,
-        operation=None,
-        results_kwargs: dict | None = None,
+        get_operation: Callable[[], EsiOperation],
+        params: dict[str, int],
+        use_etag: bool = True,
+        force_refresh: bool = False,
     ):
-        if operation is None:
-            raise ESIClientError("No ESI operation provided")
         if throttle_key is None and character_id:
             throttle_key = f"char:{int(character_id)}"
-        self._enforce_task_scope_budget(scope, endpoint, throttle_key=throttle_key)
+        operation, endpoint = self._prepare_operation(
+            get_operation, params=params, scope=scope, throttle_key=throttle_key
+        )
         self._validate_token_context(token_obj, character_id=character_id, scope=scope)
         try:
             # Native cache hits skip OAuth validation. Preserve this existing
@@ -1584,13 +1568,20 @@ class ESIClient:
                 f"No valid token for character {character_id} and scope {scope}"
             ) from exc
 
+        request_kwargs = {"If-None-Match": ""} if force_refresh else {}
+        results_kwargs = {}
+        if force_refresh:
+            results_kwargs = {"use_etag": False, "force_refresh": True}
+        elif not use_etag:
+            results_kwargs = {"use_etag": False}
+
         try:
-            operation_call = operation(token_obj)
+            operation_call = operation(**params, token=token_obj, **request_kwargs)
             with self._native_rate_limits(
                 endpoint, throttle_key, operation=operation_call
             ):
                 payload, response = operation_call.result(
-                    return_response=True, **(results_kwargs or {})
+                    return_response=True, **results_kwargs
                 )
         except HTTPNotModified as exc:
             raise ESIUnmodifiedError(

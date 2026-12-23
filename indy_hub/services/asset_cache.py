@@ -421,7 +421,7 @@ def _refresh_corp_assets(
             if had_unmodified:
                 # Caller will fall back to DB cache (if any)
                 raise ESIUnmodifiedError(
-                    f"ESI returned 304 for /corporations/{int(corporation_id)}/assets/"
+                    f"ESI returned 304 for assets of corporation {int(corporation_id)}"
                 )
             raise ESIClientError(
                 f"No usable character token found for corporation {corporation_id} assets"
@@ -650,8 +650,7 @@ def resolve_structure_names(
         if not name.startswith(PLACEHOLDER_PREFIX):
             return False
         if int(structure_id) > 0 and int(structure_id) <= 2_147_483_647:
-            # Public int32 IDs are cheap to retry and often recover immediately via
-            # /universe/names/ or the station endpoint, so do not keep placeholders.
+            # Retry public IDs immediately through local data or PostUniverseNames.
             return True
         if has_structure_forbidden_cooldown(structure_id):
             return False
@@ -810,7 +809,7 @@ def resolve_structure_names(
     rate_limited_retry_after: float | None = None
     forbidden_structure_ids: set[int] = set()
 
-    # /universe/names/ only accepts int32 values.
+    # PostUniverseNames only accepts int32 values.
     # Anything <= 2^31-1 is not a player structure ID (structures are int64), so
     # resolve those via the public endpoint first to avoid unnecessary authed calls.
     int32_max = 2_147_483_647
@@ -839,9 +838,7 @@ def resolve_structure_names(
             except ValueError:
                 pass
 
-        # Fallback for unresolved public IDs: try station endpoint via resolver.
-        # Keep this bounded to avoid bursty public ESI traffic if /universe/names/
-        # is degraded.
+        # Bound the fallback through the location resolver for unresolved public IDs.
         unresolved_public = [sid for sid in public_missing if sid in missing]
         public_station_fallback_budget = min(max(int(LOCATION_LOOKUP_BUDGET), 0), 20)
         for sid in unresolved_public[:public_station_fallback_budget]:
@@ -1037,21 +1034,16 @@ def resolve_structure_names(
                 "Unable to schedule async structure name caching", exc_info=True
             )
 
-    # For any remaining unresolved structures, try the public /universe/names/ endpoint
-    # This can resolve stations, citadels visible to the user, etc.
-    # Note: /universe/names/ only accepts int32 values, so filter out large int64 structure IDs
-    # Large structure IDs are typically private structures that we don't have access to anyway
+    # Only public int32 IDs can be retried through PostUniverseNames.
     if missing:
         still_missing = [sid for sid in list(missing) if sid > 0]
         if still_missing:
-            # Filter to only int32-compatible IDs (< 2^31)
-            # Large IDs (private structures) will be skipped as we don't have permission anyway
             int32_max = 2147483647
             still_missing_int32 = [sid for sid in still_missing if sid <= int32_max]
 
             if still_missing_int32:
                 logger.info(
-                    "Attempting to resolve %s structures via /universe/names/ (skipped %s large int64 IDs)",
+                    "Attempting to resolve %s structures by public ID (skipped %s large int64 IDs)",
                     len(still_missing_int32),
                     len(still_missing) - len(still_missing_int32),
                 )

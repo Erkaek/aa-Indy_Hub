@@ -1,8 +1,17 @@
 # Indy Hub — Upgrade Notes
 
 Start with the instructions for [your installed version](#choose-your-current-version).
-The steps below assume you already run 1.19.0. Earlier versions have additional
-requirements, including database migrations.
+Versions before 1.19.0 have additional requirements, including database migrations.
+
+## Upgrading from 1.19.1 to 1.19.2
+
+**Planned for 1.19.2.** Indy Hub uses the OpenAPI paths supplied by django-esi
+for rate limiting and diagnostics. Existing cooldowns continue to apply to
+unchanged paths. Keep the current cache and ESI grants.
+
+This change requires no database migration, new dependency or settings change.
+After installing the update, restart the web service, Celery workers and Beat
+on the same version.
 
 ## Upgrading from 1.19.0 to 1.19.1
 
@@ -150,6 +159,8 @@ For changes in this release, see the [changelog](../CHANGELOG.md#1190---2026-12-
 
 ## Standard upgrade
 
+From 1.19.1, see the [planned 1.19.2 update](#upgrading-from-1191-to-1192).
+
 From 1.19.0, use the [1.19.1 instructions](#upgrading-from-1190-to-1191).
 
 From 1.18.3 or earlier, complete any prerequisites for your installed version.
@@ -169,6 +180,7 @@ alongside the prerequisites for your installed version.
 
 | Current version   | Instructions                                              |
 | ----------------- | --------------------------------------------------------- |
+| `1.19.1`          | [Upgrade from 1.19.1](#upgrading-from-1191-to-1192)       |
 | `1.19.0`          | [Upgrade from 1.19.0](#upgrading-from-1190-to-1191)       |
 | `1.18.3`          | [Upgrade from 1.18.3](#upgrading-from-1183-to-1190)       |
 | `1.18.2`          | [Upgrade from 1.18.2](#upgrade-from-1182)                 |
