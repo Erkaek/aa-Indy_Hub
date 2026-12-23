@@ -18,8 +18,11 @@ def log_sell_order_transactions(order) -> None:
     if not created:
         return
 
-    for item in order.items.all():
-        stock_item, _created = MaterialExchangeStock.objects.get_or_create(
+    for item in order.items.order_by("type_id"):
+        (
+            stock_item,
+            _created,
+        ) = MaterialExchangeStock.objects.select_for_update().get_or_create(
             config=order.config,
             type_id=item.type_id,
             defaults={"type_name": item.type_name},
@@ -33,9 +36,11 @@ def log_buy_order_transactions(order: MaterialExchangeBuyOrder) -> None:
     if not created:
         return
 
-    for item in order.items.all():
+    for item in order.items.order_by("type_id"):
         try:
-            stock_item = order.config.stock_items.get(type_id=item.type_id)
+            stock_item = order.config.stock_items.select_for_update().get(
+                type_id=item.type_id
+            )
             stock_item.quantity = max(stock_item.quantity - item.quantity, 0)
             stock_item.save()
         except MaterialExchangeStock.DoesNotExist:

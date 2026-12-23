@@ -46,6 +46,15 @@ from ..services.material_exchange_assets import (
     get_sell_assets_refresh_progress,
     material_exchange_sell_assets_progress_key,
 )
+from ..services.material_exchange_contract_helpers import (
+    log_buy_order_transactions,
+    log_sell_order_transactions,
+)
+from ..services.material_exchange_contracts import (
+    ContractConflict,
+    assign_pending_contract,
+    lock_manual_completion,
+)
 from ..tasks.material_exchange import (
     ESI_DOWN_COOLDOWN_SECONDS,
     ME_STOCK_SYNC_CACHE_VERSION,
@@ -67,7 +76,6 @@ from ..utils.material_exchange_pricing import (
     exchange_price_text,
     get_sell_price_override,
 )
-from ..utils.material_exchange_transactions import upsert_material_exchange_transaction
 from .navigation import build_nav_context
 
 logger = get_extension_logger(__name__)
@@ -2783,10 +2791,17 @@ def material_exchange_verify_payment_sell(request, order_id):
         MaterialExchangeSellOrder, id=order_id, status="validated"
     )
 
-    order.status = "completed"
-    order.payment_verified_by = request.user
-    order.payment_verified_at = timezone.now()
-    order.save()
+    try:
+        with transaction.atomic():
+            order = lock_manual_completion(order)
+            order.status = "completed"
+            order.payment_verified_by = request.user
+            order.payment_verified_at = timezone.now()
+            order.save()
+            log_sell_order_transactions(order)
+    except ContractConflict as exc:
+        messages.error(request, str(exc))
+        return redirect("indy_hub:material_exchange_index")
 
     messages.success(request, _(f"Sell order #{order.id} completed."))
     return redirect("indy_hub:material_exchange_index")
@@ -2804,26 +2819,13 @@ def material_exchange_complete_sell(request, order_id):
         MaterialExchangeSellOrder, id=order_id, status="completed"
     )
 
-    with transaction.atomic():
-        order.status = "completed"
-        order.save()
-
-        _transaction, created = upsert_material_exchange_transaction(order)
-        if not created:
-            messages.success(
-                request, _(f"Sell order #{order.id} completed and transaction logged.")
-            )
-            return redirect("indy_hub:material_exchange_index")
-
-        # Update stock once when the transaction record is first created.
-        for item in order.items.all():
-            stock_item, _created = MaterialExchangeStock.objects.get_or_create(
-                config=order.config,
-                type_id=item.type_id,
-                defaults={"type_name": item.type_name},
-            )
-            stock_item.quantity += item.quantity
-            stock_item.save()
+    try:
+        with transaction.atomic():
+            order = lock_manual_completion(order)
+            log_sell_order_transactions(order)
+    except ContractConflict as exc:
+        messages.error(request, str(exc))
+        return redirect("indy_hub:material_exchange_index")
 
     messages.success(
         request, _(f"Sell order #{order.id} completed and transaction logged.")
@@ -2940,9 +2942,13 @@ def material_exchange_mark_delivered_buy(request, order_id):
     )
     delivery_method = request.POST.get("delivery_method", "contract")
 
-    _complete_buy_order(
-        order, delivered_by=request.user, delivery_method=delivery_method
-    )
+    try:
+        _complete_buy_order(
+            order, delivered_by=request.user, delivery_method=delivery_method
+        )
+    except ContractConflict as exc:
+        messages.error(request, str(exc))
+        return redirect("indy_hub:material_exchange_index")
 
     messages.success(request, _(f"Buy order #{order.id} marked as delivered."))
     return redirect("indy_hub:material_exchange_index")
@@ -2962,7 +2968,11 @@ def material_exchange_complete_buy(request, order_id):
         status=MaterialExchangeBuyOrder.Status.VALIDATED,
     )
 
-    _complete_buy_order(order)
+    try:
+        _complete_buy_order(order)
+    except ContractConflict as exc:
+        messages.error(request, str(exc))
+        return redirect("indy_hub:material_exchange_index")
 
     messages.success(
         request, _(f"Buy order #{order.id} completed and transaction logged.")
@@ -2973,6 +2983,7 @@ def material_exchange_complete_buy(request, order_id):
 def _complete_buy_order(order, *, delivered_by=None, delivery_method=None):
     """Helper to finalize a buy order (auth-side manual completion)."""
     with transaction.atomic():
+        order = lock_manual_completion(order)
         if delivered_by:
             order.delivered_by = delivered_by
             order.delivered_at = timezone.now()
@@ -2981,18 +2992,7 @@ def _complete_buy_order(order, *, delivered_by=None, delivery_method=None):
         order.status = MaterialExchangeBuyOrder.Status.COMPLETED
         order.save()
 
-        _transaction, created = upsert_material_exchange_transaction(order)
-        if not created:
-            return
-
-        # Update stock once when the transaction record is first created.
-        for item in order.items.all():
-            try:
-                stock_item = order.config.stock_items.get(type_id=item.type_id)
-                stock_item.quantity = max(stock_item.quantity - item.quantity, 0)
-                stock_item.save()
-            except MaterialExchangeStock.DoesNotExist:
-                continue
+        log_buy_order_transactions(order)
 
 
 def _transaction_volume(kind):
@@ -3272,40 +3272,26 @@ def material_exchange_assign_contract(request, order_id):
         messages.error(request, _("Invalid contract ID. Must be a number."))
         return redirect("indy_hub:material_exchange_index")
 
-    contract_id_int = int(contract_id)
-
+    models = {"sell": MaterialExchangeSellOrder, "buy": MaterialExchangeBuyOrder}
+    if order_type not in models:
+        messages.error(request, _("Invalid order type."))
+        return redirect("indy_hub:material_exchange_index")
+    order = get_object_or_404(models[order_type], pk=order_id)
     try:
-        if order_type == "sell":
-            order = get_object_or_404(MaterialExchangeSellOrder, id=order_id)
-            # Assign contract ID to all items in this order
-            order.items.update(
-                esi_contract_id=contract_id_int,
-                esi_validation_checked_at=None,  # Reset to trigger re-validation
-            )
-            messages.success(
-                request,
-                _(
-                    f"Contract ID {contract_id_int} assigned to sell order #{order.id}. Validation will run automatically."
-                ),
-            )
-        elif order_type == "buy":
-            order = get_object_or_404(MaterialExchangeBuyOrder, id=order_id)
-            order.items.update(
-                esi_contract_id=contract_id_int,
-                esi_validation_checked_at=None,
-            )
-            messages.success(
-                request,
-                _(
-                    f"Contract ID {contract_id_int} assigned to buy order #{order.id}. Validation will run automatically."
-                ),
-            )
-        else:
-            messages.error(request, _("Invalid order type."))
-
-    except Exception as exc:
-        logger.error(f"Error assigning contract ID: {exc}", exc_info=True)
-        messages.error(request, _(f"Error assigning contract ID: {exc}"))
+        contract_id_int = int(contract_id)
+        if not 0 < contract_id_int <= 2**63 - 1:
+            raise ValueError
+        assign_pending_contract(order, contract_id_int)
+    except ValueError:
+        messages.error(request, _("Invalid contract ID."))
+    except ContractConflict as exc:
+        messages.error(
+            request, _("Contract cannot be assigned. %(reason)s") % {"reason": str(exc)}
+        )
+    else:
+        messages.success(
+            request, _("Contract assigned. Validation will run automatically.")
+        )
 
     return redirect("indy_hub:material_exchange_index")
 
