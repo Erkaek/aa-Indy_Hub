@@ -9,7 +9,14 @@ Versions before 1.19.0 have additional requirements, including database migratio
 for rate limiting and diagnostics. Existing cooldowns continue to apply to
 unchanged paths. Keep the current cache and ESI grants.
 
-This change requires no database migration, new dependency or settings change.
+Material Exchange now matches any character currently linked to the member's
+Alliance Auth account. A completed EVE contract with the wrong issuer, recipient
+or amount requires review. Check the order notes and the original contract in EVE
+before resolving discrepancies. Manual assignment requires a cached contract and
+uses the same checks. Existing duplicate links are preserved for review. The
+update does not rewrite past transactions or recalculate historical balances.
+
+These changes require no database migration, new dependency or settings change.
 After installing the update, restart the web service, Celery workers and Beat
 on the same version.
 

@@ -9,6 +9,10 @@ Entries should stay short and grouped by meaningful outcomes. Each release shoul
 
 ## [Unreleased]
 
+### Fixed
+
+- Material Exchange checks the current Alliance Auth owner, corporation and amount before accepting contracts. Characters on the same account can trade for each other. A contract already linked to an order cannot settle a second one.
+
 ### Changed
 
 - Indy Hub now reads the paths of all 18 ESI operations from django-esi's OpenAPI specification. Existing rate-limit cooldowns remain valid for unchanged paths.
