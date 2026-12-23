@@ -566,7 +566,7 @@ def sync_corporation_structure_targets(
                 enabled_activity_flags = _get_online_industry_activity_flags(payload)
                 if not any(enabled_activity_flags.values()):
                     continue
-                # ESI /corporations/{corporation_id}/structures returns `system_id`.
+                # ESI corporation structure records use `system_id`.
                 # Keep `solar_system_id` as a backward-compatible fallback for
                 # older payload mocks/caches.
                 raw_system_id = payload.get("system_id")

@@ -41,7 +41,7 @@ def fetch_market_price_references(
 ) -> dict[int, dict[str, Decimal]]:
     """Return public CCP market price references keyed by type id.
 
-    The ESI /markets/prices/ payload includes the CCP adjusted price used for
+    The GetMarketsPrices payload includes the CCP adjusted price used for
     industry job cost calculations. ``timeout`` remains a deprecated compatibility
     keyword; the shared native transport's configured timeouts apply on a miss.
     """

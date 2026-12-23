@@ -1131,8 +1131,7 @@ def _get_corp_structures(user, corp_id):
         cache.set(cache_key, result, 30)
         return result
 
-    # Resolve structure names using user's DIRECTOR characters
-    # This will use /universe/structures/{structure_id} for each structure
+    # Resolve private structure names using the user's director characters.
     structure_names = resolve_structure_names(
         sorted(loc_ids), character_id=None, corporation_id=int(corp_id), user=user
     )

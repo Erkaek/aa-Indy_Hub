@@ -159,6 +159,157 @@ class EsiClientNativeContractTests(TestCase):
             getattr(client.Status, "GetStatus")
         self.assertEqual(self.wire_calls, [])
 
+    def relocate_spec(self):
+        # Move every path without changing its operationId.
+        spec_path = Path(self.directory.name) / "openapi.json"
+        spec = json.loads(spec_path.read_text())
+        spec["paths"] = {
+            "/relocated" + path.rstrip("/") + "/": definition
+            for path, definition in spec["paths"].items()
+        }
+        spec_path.write_text(json.dumps(spec))
+
+    def test_all_facade_cooldowns_follow_the_filtered_spec_paths(self):
+        # A hard-coded path would miss the cooldown and attempt a request.
+        self.relocate_spec()
+        api = self.facade
+        cid, corp, contract, structure = (
+            self.token.character_id,
+            980001,
+            73,
+            1030000000001,
+        )
+        calls = {
+            "GetCharactersCharacterIdBlueprints": lambda: api.fetch_character_blueprints(
+                cid
+            ),
+            "GetCorporationsCorporationIdBlueprints": lambda: api.fetch_corporation_blueprints(
+                corp, character_id=cid
+            ),
+            "GetCharactersCharacterIdIndustryJobs": lambda: api.fetch_character_industry_jobs(
+                cid
+            ),
+            "GetCorporationsCorporationIdIndustryJobs": lambda: api.fetch_corporation_industry_jobs(
+                corp, character_id=cid
+            ),
+            "GetCharactersCharacterIdSkills": self.skills,
+            "GetCharactersCharacterIdRoles": lambda: api.fetch_character_corporation_roles(
+                cid
+            ),
+            "GetCharactersCharacterIdAssets": lambda: api.fetch_character_assets(
+                character_id=cid
+            ),
+            "GetCorporationsCorporationIdAssets": lambda: api.fetch_corporation_assets(
+                corp, character_id=cid
+            ),
+            "GetCorporationsCorporationIdDivisions": lambda: api.fetch_corporation_divisions(
+                corp, character_id=cid
+            ),
+            "GetCharactersCharacterIdContracts": lambda: api.fetch_character_contracts(
+                cid
+            ),
+            "GetCharactersCharacterIdContractsContractIdItems": lambda: api.fetch_character_contract_items(
+                cid, contract
+            ),
+            "GetCorporationsCorporationIdContracts": lambda: api.fetch_corporation_contracts(
+                corp, cid
+            ),
+            "GetCorporationsCorporationIdContractsContractIdItems": lambda: api.fetch_corporation_contract_items(
+                corp, contract, cid
+            ),
+            "GetCorporationsCorporationIdStructures": lambda: api.fetch_corporation_structures(
+                corp, character_id=cid
+            ),
+            "GetUniverseStructuresStructureId": lambda: api.fetch_structure_name(
+                structure, cid
+            ),
+            "PostUniverseNames": lambda: api.resolve_ids_to_names([1]),
+            "GetIndustrySystems": api.fetch_industry_systems,
+            "GetMarketsPrices": api.fetch_market_prices,
+        }
+        self.assertEqual(set(calls), set(ESI_REQUIRED_OPERATIONS))
+        for name, _, path, scope, *_ in OPERATIONS:
+            with self.subTest(operation=name):
+                endpoint = (
+                    "/relocated"
+                    + path.rstrip("/").format(
+                        character_id=cid,
+                        corporation_id=corp,
+                        contract_id=contract,
+                        structure_id=structure,
+                    )
+                    + "/"
+                )
+                subject = f"char:{cid}" if scope else "public"
+                if name == "GetMarketsPrices":
+                    subject = "public-market-prices"
+                api._store_rate_limit_meta(
+                    endpoint=endpoint, group=name, max_tokens=100, window_seconds=60
+                )
+                api._set_rate_limit_cooldown(
+                    group=name, key_suffix=subject, cooldown_seconds=60
+                )
+                with self.assertRaises(ESIErrorLimitException) as blocked:
+                    calls[name]()
+                self.assertIn(endpoint, str(blocked.exception))
+        self.assertEqual(self.wire_calls, [])
+
+    def test_429_records_and_reuses_the_rendered_operation_path(self):
+        self.relocate_spec()
+        self.status = 429
+        self.payload = {"error": "Synthetic bucket exhaustion"}
+        with self.assertRaises(ESIBucketLimitException):
+            self.skills(force_refresh=True)
+        endpoint = "/relocated/characters/900001/skills/"
+        self.assertEqual(self.wire_calls[0].url.path, endpoint)
+        meta = cache.get(f"indy_hub:esi_rate_limit_meta:{endpoint}")
+        self.assertEqual(meta["group"], f"endpoint:{endpoint}")
+        with self.assertRaises(ESIErrorLimitException):
+            self.skills()
+        self.assertEqual(len(self.wire_calls), 1)
+
+    def test_invalid_operation_paths_fail_before_transport(self):
+        operation = self.provider.client.Skills.GetCharactersCharacterIdSkills
+        for path in (None, "invalid", "/missing/{unknown}"):
+            with self.subTest(path=path):
+                operation.url = path
+                with self.assertRaises(ESIClientError):
+                    self.facade._prepare_operation(lambda: operation)
+        self.assertEqual(self.wire_calls, [])
+
+    def test_spec_failure_preserves_local_names(self):
+        with (
+            patch(
+                "indy_hub.services.static_locations.resolve_static_location_names",
+                return_value={60003760: "Local station"},
+            ),
+            patch(
+                "esi.openapi_clients.esi_client_factory_sync",
+                side_effect=ValueError("Invalid spec"),
+            ),
+        ):
+            self.assertEqual(
+                self.facade.resolve_ids_to_names([60003760, 1]),
+                {60003760: "Local station"},
+            )
+        self.assertEqual(self.wire_calls, [])
+
+    def test_pre_upgrade_contract_item_cooldown_keeps_both_ids_and_trailing_slash(self):
+        cache.set(
+            "indy_hub:esi_rate_limit_meta:/corporations/980001/contracts/73/items/",
+            {"group": "contracts", "max_tokens": 100, "window_seconds": 60},
+            60,
+        )
+        self.facade._set_rate_limit_cooldown(
+            group="contracts", key_suffix="char:900001", cooldown_seconds=60
+        )
+        with self.assertRaises(ESIErrorLimitException):
+            self.facade.fetch_corporation_contract_items(980001, 73, 900001)
+        self.assertEqual(self.wire_calls, [])
+        self.payload = []
+        self.facade.fetch_corporation_contract_items(980001, 74, 900001)
+        self.assertEqual(len(self.wire_calls), 1)
+
     def test_fixture_parameters_and_tags_match_installed_public_stubs(self):
         stubs = ast.parse(Path(esi.__file__).with_name("stubs.pyi").read_text())
         functions = {
@@ -198,6 +349,9 @@ class EsiClientNativeContractTests(TestCase):
     def test_missing_token_is_rejected_before_transport(self):
         with self.assertRaises(ESITokenError):
             self.facade.fetch_character_skills(999999)
+        with self.assertRaises(ESITokenError):
+            self.facade.fetch_character_blueprints(999999)
+        self.assertIsNone(self.provider._client)
         self.assertEqual(self.wire_calls, [])
 
     def test_native_scope_validation_remains_enabled_on_cold_requests(self):
@@ -1031,18 +1185,62 @@ class EsiClientNativeContractTests(TestCase):
             self.facade.fetch_character_skills(other.character_id, token_obj=other)
         self.assertEqual(len(self.wire_calls), 2)
 
-    def test_global_outage_guard_applies_to_lists_and_public_stations(self):
+    def test_global_outage_blocks_before_loading_the_spec(self):
         self.facade._set_tranquility_cooldown(60)
         for fetch in [
             lambda: self.facade.fetch_character_blueprints(self.token.character_id),
             lambda: self.facade.fetch_character_assets(
                 character_id=self.token.character_id
             ),
+            self.skills,
+            self.facade.fetch_market_prices,
+            self.facade.fetch_industry_systems,
+            lambda: self.facade.resolve_ids_to_names([1]),
         ]:
             with self.subTest(fetch=fetch):
                 with self.assertRaises(ESIErrorLimitException):
                     fetch()
+        self.assertIsNone(self.provider._client)
         self.assertEqual(self.wire_calls, [])
+
+    def test_exhausted_minute_budget_blocks_before_loading_the_spec(self):
+        with (
+            patch("indy_hub.services.esi_client.time.time", return_value=1000),
+            patch.object(self.facade, "_is_running_in_task", return_value=True),
+            patch.object(self.facade, "_target_per_min_for_scope", return_value=1),
+        ):
+            cache.set(
+                f"indy_hub:esi_task_scope_budget:{SKILLS_SCOPE}:char:900001:16", 1, 120
+            )
+            with self.assertRaises(ESIErrorLimitException):
+                self.skills()
+        self.assertIsNone(self.provider._client)
+        self.assertEqual(self.wire_calls, [])
+
+    def test_cold_endpoint_cooldown_does_not_spend_the_minute_budget(self):
+        self.facade._store_rate_limit_meta(
+            endpoint="/characters/900001/skills/",
+            group="skills",
+            max_tokens=100,
+            window_seconds=60,
+        )
+        self.facade._set_rate_limit_cooldown(
+            group="skills", key_suffix="char:900001", cooldown_seconds=60
+        )
+        with (
+            patch.object(self.facade, "_is_running_in_task", return_value=True),
+            patch.object(self.facade, "_target_per_min_for_scope", return_value=1),
+        ):
+            with self.assertRaises(ESIErrorLimitException):
+                self.skills()
+            self.assertEqual(self.wire_calls, [])
+            cache.delete(
+                self.facade._rate_limit_cooldown_cache_key("skills", "char:900001")
+            )
+            self.skills()
+            with self.assertRaises(ESIErrorLimitException):
+                self.skills()
+        self.assertEqual(len(self.wire_calls), 1)
 
     def test_business_budget_blocks_when_native_bucket_would_allow(self):
         self.skills()

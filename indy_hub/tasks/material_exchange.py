@@ -224,9 +224,7 @@ def refresh_corp_assets_cached(
                     },
                 )
 
-            # Use the director character for structure lookups
-            # This will try /universe/structures/{id} with the character's token
-            # Then fallback to /universe/names/ for any unresolved structures
+            # Use the director's token for private structure lookups.
             resolve_structure_names(
                 structure_ids,
                 character_id=(
