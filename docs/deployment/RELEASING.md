@@ -1,4 +1,4 @@
-# Publishing Indy Hub 1.19.0
+# Publishing Indy Hub 1.19.1
 
 Release preparation and publication are separate. Merging the preparation PR
 does not publish a package. The maintainer creates and pushes the final tag
@@ -6,10 +6,10 @@ manually after reviewing the PR and its passing checks.
 
 ## Prepared release files
 
-- Python, npm and lockfile versions are `1.19.0`.
-- The dated `1.19.0` changelog section supplies the GitHub release body.
-- README and upgrade notes describe Python 3.12+, ESI 10.2+, SDE 2,
-  migrations `0117`–`0119` and worker requirements.
+- Python, npm and lockfile versions are `1.19.1`.
+- The dated `1.19.1` changelog section supplies the GitHub release body.
+- README and upgrade notes cover the local analytics opt-in, static files and
+  service restarts. There are no new migrations or dependency changes from 1.19.0.
 - CI checks source versions, release notes and actual wheel/sdist metadata.
   The same checks run again for the tag before uploading anything.
 
@@ -25,27 +25,26 @@ From the up-to-date `main` checkout, create the tag only when ready to publish:
 ```bash
 git switch main
 git pull --ff-only origin main
-git tag -a 1.19.0 -m "Indy Hub 1.19.0"
-git push origin 1.19.0
+git tag -a 1.19.1 -m "Indy Hub 1.19.1"
+git push origin 1.19.1
 ```
 
-The Release workflow then:
+The Release workflow runs these steps.
 
-1. Requires the final tag to equal the package version (`1.19.0` or `v1.19.0`).
+1. Requires the final tag to equal the package version (`1.19.1` or `v1.19.1`).
 1. Builds one wheel and one source archive, checks their contents and versions,
    and runs strict Twine metadata validation.
 1. Uploads those checked artifacts to PyPI using the existing repository secret.
 1. Creates the GitHub release for the existing tag with the matching changelog
    section and the same wheel/source attachments.
 
-Do not push both tag spellings for the same version. Prerelease tags are rejected;
-the workflow currently publishes final versions only. Publishing a GitHub release
-does not trigger another upload, so there is no second release-event publisher.
-If upload fails, no GitHub release is created. Correct the cause and rerun failed
-jobs; an already successful PyPI job need not run again when only the GitHub
-release job failed. Never move a published version tag to different code.
+Push only one tag spelling per version. The workflow accepts final versions only.
+Creating a GitHub release does not trigger another upload. If the upload fails,
+no GitHub release is created. Correct the cause and rerun the failed jobs.
+If only the GitHub release job failed, retain the successful PyPI job.
+Never move a published version tag to different code.
 
-## Migration 0025 compatibility review
+## Historical migration 0025 compatibility review
 
 The release preparation does not edit existing migrations. A correction already
 on `main` since commit `85ded0052b1d9a2993b66f51b87d8a329f182a1c`
@@ -64,6 +63,8 @@ migration on an existing installation.
 
 ## Deployment after publication
 
-Publication does not change an installed AA instance. Follow
-[the upgrade notes](../UPGRADE_NOTES.md#upgrading-from-1183-to-1190), including
-backup, migrations, SDE loading, `collectstatic` and coordinated process restarts.
+Publication does not change an installed AA instance. Follow the
+[1.19.1 upgrade notes](../UPGRADE_NOTES.md#upgrading-from-1190-to-1191) to
+configure local analytics, refresh static files and restart services. For older
+installations, [check the prerequisites](../UPGRADE_NOTES.md#choose-your-current-version)
+before upgrading.
