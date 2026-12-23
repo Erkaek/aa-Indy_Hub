@@ -118,7 +118,6 @@ window.initMaterialExchangeSellPage = function initMaterialExchangeSellPage(root
     const sellCharacterSelect = query('#sellCharacterSelect');
     const sellAssetsRefreshButton = query('#sellAssetsRefreshButton');
     const sellAssetsRefreshButtonLabel = query('#sellAssetsRefreshButtonLabel');
-    const sellAssetsRefreshButtonIcon = query('#sellAssetsRefreshButtonIcon');
     const sellPasteCatalog = new Map();
     const sellPasteResolvedDbItems = new Map();
     const sellPasteResolveQueue = new Map();
@@ -691,32 +690,21 @@ window.initMaterialExchangeSellPage = function initMaterialExchangeSellPage(root
         const cooldownPrefix = sellAssetsRefreshButton.dataset.labelCooldownPrefix || 'Assets update in';
         const blockedClass = sellAssetsRefreshButton.dataset.classBlocked || 'btn-warning';
         const availableClass = sellAssetsRefreshButton.dataset.classAvailable || 'btn-success';
-        const blockedTextClass = sellAssetsRefreshButton.dataset.textBlocked || 'text-dark';
-        const availableTextClass = sellAssetsRefreshButton.dataset.textAvailable || 'text-white';
-
         const render = () => {
             if (remainingSeconds <= 0) {
                 sellAssetsRefreshButtonLabel.textContent = defaultLabel;
                 sellAssetsRefreshButton.disabled = false;
                 sellAssetsRefreshButton.dataset.refreshBlocked = '0';
-                sellAssetsRefreshButton.classList.remove(blockedClass, blockedTextClass);
-                sellAssetsRefreshButton.classList.add(availableClass, availableTextClass);
-                if (sellAssetsRefreshButtonIcon) {
-                    sellAssetsRefreshButtonIcon.classList.remove(blockedTextClass);
-                    sellAssetsRefreshButtonIcon.classList.add(availableTextClass);
-                }
+                sellAssetsRefreshButton.classList.remove(blockedClass);
+                sellAssetsRefreshButton.classList.add(availableClass);
                 if (sellPageState.cooldownTimer) {
                     clearInterval(sellPageState.cooldownTimer);
                     sellPageState.cooldownTimer = null;
                 }
                 return;
             }
-            sellAssetsRefreshButton.classList.remove(availableClass, availableTextClass);
-            sellAssetsRefreshButton.classList.add(blockedClass, blockedTextClass);
-            if (sellAssetsRefreshButtonIcon) {
-                sellAssetsRefreshButtonIcon.classList.remove(availableTextClass);
-                sellAssetsRefreshButtonIcon.classList.add(blockedTextClass);
-            }
+            sellAssetsRefreshButton.classList.remove(availableClass);
+            sellAssetsRefreshButton.classList.add(blockedClass);
             sellAssetsRefreshButtonLabel.textContent = `${cooldownPrefix} ${formatCooldownDuration(remainingSeconds)}`;
             remainingSeconds -= 1;
         };

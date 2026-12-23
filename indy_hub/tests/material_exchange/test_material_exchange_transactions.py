@@ -4,9 +4,13 @@
 from decimal import Decimal
 from unittest.mock import patch
 
+# Third Party
+from bs4 import BeautifulSoup
+
 # Django
 from django.contrib.auth.models import User
 from django.test import RequestFactory, TestCase
+from django.urls import reverse
 from django.utils import timezone
 
 # AA Example App
@@ -25,6 +29,7 @@ from indy_hub.utils.material_exchange_transactions import (
 )
 from indy_hub.views.material_exchange import (
     _complete_buy_order,
+    material_exchange_history,
     material_exchange_stats_history,
     material_exchange_transactions,
 )
@@ -45,6 +50,30 @@ class MaterialExchangeTransactionRegressionTests(TestCase):
         self.admin.is_staff = True
         self.admin.is_superuser = True
         self.admin.save(update_fields=["is_staff", "is_superuser"])
+
+    def test_closed_order_mobile_labels_match_the_table_headings(self):
+        MaterialExchangeSellOrder.objects.create(
+            config=self.config,
+            seller=self.seller,
+            status=MaterialExchangeSellOrder.Status.COMPLETED,
+        )
+        MaterialExchangeBuyOrder.objects.create(
+            config=self.config,
+            buyer=self.buyer,
+            status=MaterialExchangeBuyOrder.Status.CANCELLED,
+        )
+        request = self.factory.get(reverse("indy_hub:material_exchange_history"))
+        request.user = self.admin
+        response = material_exchange_history(request)
+        self.assertEqual(response.status_code, 200)
+        tables = BeautifulSoup(response.content, "html.parser").select(".history-table")
+        self.assertEqual(len(tables), 2)
+        for table, user in zip(tables, (self.seller, self.buyer), strict=True):
+            with self.subTest(user=user.username):
+                headings = [th.get_text(strip=True) for th in table.select("thead th")]
+                cells = table.select("tbody td")
+                self.assertEqual([td.get("data-label") for td in cells], headings)
+                self.assertEqual(cells[1].get_text(strip=True), user.username)
 
     def test_buy_price_snapshot_and_transaction_preserve_six_decimals(self):
         self.config.buy_markup_percent = Decimal("5.01")

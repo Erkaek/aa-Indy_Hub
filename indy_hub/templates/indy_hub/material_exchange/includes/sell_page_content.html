@@ -43,7 +43,7 @@
                         </div>
                         <button
                             type="button"
-                            class="btn {% if assets_refreshing or sell_assets_refresh_blocked %}btn-warning text-white{% else %}btn-success text-white{% endif %} btn-sm d-inline-flex align-items-center gap-1 me-info-bar-refresh-btn"
+                            class="btn {% if assets_refreshing or sell_assets_refresh_blocked %}btn-warning{% else %}btn-success{% endif %} btn-sm d-inline-flex align-items-center gap-1 me-info-bar-refresh-btn"
                             id="sellAssetsRefreshButton"
                             data-refresh-blocked="{% if sell_assets_refresh_blocked %}1{% else %}0{% endif %}"
                             data-cooldown-seconds="{{ sell_assets_refresh_cooldown_seconds|default:0 }}"
@@ -51,10 +51,8 @@
                             data-label-cooldown-prefix="{% trans 'Assets update in' %}"
                             data-class-blocked="btn-warning"
                             data-class-available="btn-success"
-                            data-text-blocked="text-white"
-                            data-text-available="text-white"
                             {% if assets_refreshing or sell_assets_refresh_blocked %}disabled{% endif %}>
-                            <i id="sellAssetsRefreshButtonIcon" class="fas fa-sync-alt{% if assets_refreshing %} fa-spin{% endif %} text-white" aria-hidden="true"></i>
+                            <i id="sellAssetsRefreshButtonIcon" class="fas fa-sync-alt{% if assets_refreshing %} fa-spin{% endif %}" aria-hidden="true"></i>
                             <span id="sellAssetsRefreshButtonLabel">
                                 {% if sell_assets_refresh_blocked and sell_assets_refresh_cooldown_minutes %}
                                     {% blocktrans with minutes=sell_assets_refresh_cooldown_minutes %}Assets update in {{ minutes }} min{% endblocktrans %}

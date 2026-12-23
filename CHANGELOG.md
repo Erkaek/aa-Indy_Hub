@@ -9,6 +9,12 @@ Entries should stay short and grouped by meaningful outcomes. Each release shoul
 
 ## [Unreleased]
 
+### Fixed
+
+- [#200](https://github.com/Erkaek/aa-Indy_Hub/issues/200) — Restored readable text in Darkly across the Craft Planner, Material Exchange, blueprints, copy negotiations and settings. Improved contrast for shared controls, status badges and selected materials in Flatly.
+- Fixed the overlay blocking the choice of personal or corporate blueprints when accepting a copy request.
+- The structure registry and closed orders now fit narrow screens. Project imports show a multiline EFT example.
+
 ### Changed
 
 - Local usage tracking and the entire **Settings → User admin** console now require `INDY_HUB_ANALYTICS = True` in `local.py`, including on upgrades. Leaving it unset or setting it to `False` hides the console, returns 404 for its endpoints and stops visit recording, diagnostics updates and background rebuilds. Existing history is preserved. See the [upgrade notes](docs/UPGRADE_NOTES.md#upgrading-from-1190-to-1191).

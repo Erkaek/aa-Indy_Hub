@@ -66,7 +66,7 @@ html[data-theme="darkly"] .order-summary-icon {
     line-height: 1.05;
     font-size: clamp(1.35rem, 2.2vw, 2rem);
     user-select: all;
-    color: rgba(var(--bs-primary-rgb), 0.92);
+    color: var(--bs-primary-text-emphasis);
 }
 
 .sell-order-detail .order-summary-icon {
@@ -79,7 +79,7 @@ html[data-theme="darkly"] .sell-order-detail .order-summary-icon {
 }
 
 .sell-order-detail .order-summary-ref {
-    color: rgba(var(--bs-warning-rgb), 0.92);
+    color: var(--bs-warning-text-emphasis);
 }
 
 .sell-order-detail .order-summary-chip-copy {
@@ -380,18 +380,6 @@ html[data-theme="darkly"] .info-box {
 
 html[data-theme="darkly"] .contract-instructions {
     background: rgba(var(--bs-info-rgb), 0.08);
-}
-
-/* Bootstrap utility classes overrides */
-html[data-theme="darkly"] .bg-body-tertiary,
-html[data-theme="darkly"] .bg-body-secondary,
-html[data-theme="darkly"] .bg-light,
-html[data-theme="darkly"] .bg-white {
-    background-color: #303030 !important;
-}
-
-html[data-theme="darkly"] [class*="subtle"] {
-    background-color: #303030 !important;
 }
 
 .order-notes-card {

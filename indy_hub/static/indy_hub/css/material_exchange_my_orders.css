@@ -94,8 +94,8 @@
     letter-spacing: 0.01em;
 }
 
-.pill-sell { background: rgba(var(--bs-success-rgb), 0.12); color: var(--bs-success); }
-.pill-buy { background: rgba(var(--bs-info-rgb), 0.12); color: var(--bs-info); }
+.pill-sell { background: rgba(var(--bs-success-rgb), 0.12); color: var(--bs-success-text-emphasis); }
+.pill-buy { background: rgba(var(--bs-info-rgb), 0.12); color: var(--bs-info-text-emphasis); }
 
 .status-chip {
     display: inline-flex;
@@ -109,10 +109,10 @@
     border: 1px solid rgba(var(--bs-secondary-rgb), 0.2);
 }
 
-.status-chip.success { color: var(--bs-success); border-color: rgba(var(--bs-success-rgb), 0.35); background: rgba(var(--bs-success-rgb), 0.08); }
-.status-chip.warning { color: var(--bs-warning); border-color: rgba(var(--bs-warning-rgb), 0.35); background: rgba(var(--bs-warning-rgb), 0.08); }
-.status-chip.danger { color: var(--bs-danger); border-color: rgba(var(--bs-danger-rgb), 0.35); background: rgba(var(--bs-danger-rgb), 0.08); }
-.status-chip.info { color: var(--bs-info); border-color: rgba(var(--bs-info-rgb), 0.35); background: rgba(var(--bs-info-rgb), 0.08); }
+.status-chip.success { color: var(--bs-success-text-emphasis); border-color: rgba(var(--bs-success-rgb), 0.35); background: rgba(var(--bs-success-rgb), 0.08); }
+.status-chip.warning { color: var(--bs-warning-text-emphasis); border-color: rgba(var(--bs-warning-rgb), 0.35); background: rgba(var(--bs-warning-rgb), 0.08); }
+.status-chip.danger { color: var(--bs-danger-text-emphasis); border-color: rgba(var(--bs-danger-rgb), 0.35); background: rgba(var(--bs-danger-rgb), 0.08); }
+.status-chip.info { color: var(--bs-info-text-emphasis); border-color: rgba(var(--bs-info-rgb), 0.35); background: rgba(var(--bs-info-rgb), 0.08); }
 
 .order-items .value,
 .order-total .value {

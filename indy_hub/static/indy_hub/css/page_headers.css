@@ -1,3 +1,6 @@
+@import url("darkly.css");
+@import url("flatly.css");
+
 /* Common page headers for Indy Hub */
 
 :root {
@@ -12,10 +15,14 @@
     --page-header-muted: rgba(var(--bs-light-rgb), 0.85);
 }
 
+html[data-theme="flatly"] {
+    --page-header-bg: linear-gradient(135deg, var(--bs-primary), color-mix(in srgb, var(--bs-primary) 70%, var(--bs-secondary)));
+}
+
 html[data-theme="darkly"] {
     --page-header-shadow: 0 1.5rem 3rem rgb(0 0 0 / 45%);
-    --page-header-fg: #fff;
-    --page-header-muted: rgba(var(--bs-light-rgb), 0.82);
+    --page-header-fg: var(--bs-white);
+    --page-header-muted: rgba(var(--bs-white-rgb), 0.85);
 }
 
 .page-header {
@@ -69,6 +76,14 @@ html[data-theme="darkly"] .page-header .header-bg {
     color: rgba(255, 255, 255, 0.4);
 }
 
+html[data-theme="darkly"] .page-header .btn-outline-light {
+    --bs-btn-color: var(--page-header-fg);
+}
+
+html:is([data-theme="darkly"], [data-theme="flatly"]) main > .nav-padding .page-header .btn-outline-danger {
+    --bs-btn-color: color-mix(in srgb, var(--bs-danger) 25%, var(--bs-white));
+}
+
 .page-header .description {
     color: var(--page-header-muted);
     margin-bottom: 0;
@@ -120,16 +135,4 @@ html[data-theme="darkly"] .page-header.page-header--surface .header-bg {
 /* Ensure main content area background matches theme */
 main {
     background-color: var(--bs-body-bg);
-}
-
-/* Bootstrap utility classes overrides */
-html[data-theme="darkly"] .bg-body-tertiary,
-html[data-theme="darkly"] .bg-body-secondary,
-html[data-theme="darkly"] .bg-light,
-html[data-theme="darkly"] .bg-white {
-    background-color: #303030 !important;
-}
-
-html[data-theme="darkly"] [class*="subtle"] {
-    background-color: #303030 !important;
 }

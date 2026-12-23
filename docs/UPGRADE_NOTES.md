@@ -54,6 +54,22 @@ The upgrade leaves any messages already queued by older versions alone.
 Alliance Auth's own reporting settings still control its native installation
 statistics, including whether the extension is reported as installed.
 
+### Darkly and Flatly themes
+
+The [contrast fixes](https://github.com/Erkaek/aa-Indy_Hub/issues/200) follow
+the theme selected in Alliance Auth. No theme setting or database change is
+required. Deploy the updated templates and static files together. If you manage
+static files manually, run `python manage.py collectstatic --noinput`.
+
+- In Darkly, check the Craft Planner loading steps, blueprint search and **Buy**
+  totals, along with closed orders in **Material Exchange**.
+- In Flatly, check that selected materials remain readable in **Material Exchange**
+  configuration.
+- If a copy request allows both personal and corporate blueprints, open the
+  source selector and choose **Cancel** to verify it closes without sending an offer.
+- On mobile, check that the structure registry fits the screen and closed orders
+  show the status and date without horizontal scrolling.
+
 ## Upgrading from 1.18.3 to 1.19.0
 
 Requires Alliance Auth 5, Python 3.12+, Django 5.2.20 or newer in the 5.2 series,

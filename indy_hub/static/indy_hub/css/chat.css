@@ -385,7 +385,7 @@ html[data-theme="darkly"] .bp-chat-inline .bp-chat-auto-refresh-note i {
     font-weight: 700;
     letter-spacing: 0.04em;
     text-transform: uppercase;
-    color: rgba(15, 23, 42, 0.58);
+    color: var(--bs-secondary-color);
 }
 
 html[data-theme="darkly"] .bp-chat-shell .bp-chat-proposal__label {
@@ -418,6 +418,7 @@ html[data-theme="darkly"] .bp-chat-shell .bp-chat-proposal__label {
 .bp-chat-shell .bp-chat-proposal-form .form-control {
     border: none;
     background: transparent;
+    color: var(--bs-body-color);
     box-shadow: none;
 }
 
@@ -692,6 +693,7 @@ html[data-theme="darkly"] .bp-chat-inline .bp-chat-form {
 
 .bp-chat-inline .bp-chat-input {
     background: transparent;
+    color: var(--bs-body-color);
     min-height: 2.6rem;
     border: none;
     box-shadow: none;
@@ -961,7 +963,7 @@ html[data-theme="darkly"] .fulfill-page .bp-chat-inline .bp-chat-actions [data-c
 
 .fulfill-page .bp-chat-inline .bp-chat-proposal__hint {
     max-width: 36rem;
-    color: var(--fulfill-ink-soft, rgba(67, 84, 109, 0.78));
+    color: var(--fp-ink-soft, var(--bs-secondary-color));
 }
 
 .fulfill-page .bp-chat-inline .bp-chat-proposal-form .input-group {

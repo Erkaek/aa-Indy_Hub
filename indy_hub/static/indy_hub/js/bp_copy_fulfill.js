@@ -1182,14 +1182,6 @@
             return;
         }
 
-        // The fulfill page wraps the modal inside `.fulfill-page` which has
-        // `isolation: isolate`, creating a new stacking context that traps the
-        // modal underneath the body-level backdrop. Move the modal element to
-        // `<body>` so Bootstrap can layer it above the backdrop properly.
-        if (modalEl.parentNode !== document.body) {
-            document.body.appendChild(modalEl);
-        }
-
         var bootstrapModalCtor = null;
         if (typeof window !== "undefined") {
             if (window.bootstrap && window.bootstrap.Modal) {

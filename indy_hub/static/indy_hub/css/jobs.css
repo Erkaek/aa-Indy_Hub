@@ -532,7 +532,6 @@ html[data-theme="darkly"] .job-progress-row {
 .gradient-progress {
     --progress-gradient-start: #2563eb;
     --progress-gradient-end: #7c3aed;
-    --progress-label-color: var(--bs-progress-bar-color, var(--bs-light));
     --progress-track-border: rgba(148, 163, 184, 0.4);
     --progress-bar-glow: rgba(99, 102, 241, 0.38);
 
@@ -561,6 +560,7 @@ html[data-theme="darkly"] .job-progress-row {
     opacity: 0.6;
 }
 
+/* Keep the percentage readable where the fill crosses the label. */
 .gradient-progress .progress-label {
     position: absolute;
     inset: 0;
@@ -570,43 +570,42 @@ html[data-theme="darkly"] .job-progress-row {
     font-size: 0.75rem;
     font-weight: 700;
     letter-spacing: 0.03em;
-    color: var(--progress-label-color);
-    text-shadow: 0 1px 2px rgb(0 0 0 / 0.4);
+    width: fit-content;
+    margin-inline: auto;
+    padding-inline: 0.4rem;
+    border-radius: inherit;
+    background: rgba(var(--bs-black-rgb), 0.65);
+    color: var(--bs-white);
     pointer-events: none;
 }
 
 .progress-state-early {
     --progress-gradient-start: #f97316;
     --progress-gradient-end: #facc15;
-    --progress-label-color: var(--bs-emphasis-color, #212529);
     --progress-bar-glow: rgba(249, 115, 22, 0.45);
 }
 
 .progress-state-mid {
     --progress-gradient-start: #38bdf8;
     --progress-gradient-end: #6366f1;
-    --progress-label-color: var(--bs-progress-bar-color, var(--bs-light));
     --progress-bar-glow: rgba(99, 102, 241, 0.45);
 }
 
 .progress-state-late {
     --progress-gradient-start: #0ea5e9;
     --progress-gradient-end: #22c55e;
-    --progress-label-color: var(--bs-progress-bar-color, var(--bs-light));
     --progress-bar-glow: rgba(34, 197, 94, 0.45);
 }
 
 .progress-state-complete {
     --progress-gradient-start: #16a34a;
     --progress-gradient-end: #22c55e;
-    --progress-label-color: var(--bs-progress-bar-color, var(--bs-light));
     --progress-bar-glow: rgba(22, 163, 74, 0.5);
 }
 
 .progress-state-idle {
     --progress-gradient-start: #94a3b8;
     --progress-gradient-end: #cbd5f5;
-    --progress-label-color: var(--bs-emphasis-color, #212529);
     --progress-bar-glow: rgba(148, 163, 184, 0.4);
     --progress-track-border: rgba(148, 163, 184, 0.45);
 }
@@ -912,23 +911,4 @@ html[data-theme="darkly"] .status-badge {
     background: #343a40 !important;
     color: #fff;
     border: 1px solid #495057;
-}
-
-/* Bootstrap utility classes overrides */
-html[data-theme="darkly"] .bg-body-tertiary,
-html[data-theme="darkly"] .bg-body-secondary,
-html[data-theme="darkly"] .bg-light,
-html[data-theme="darkly"] .bg-white {
-    background-color: #303030 !important;
-}
-
-html[data-theme="darkly"] .badge.bg-light.text-dark,
-html[data-theme="darkly"] .badge.bg-light.text-dark.border {
-    background-color: rgba(255, 255, 255, 0.18) !important;
-    color: #ffffff !important;
-    border-color: rgba(255, 255, 255, 0.35) !important;
-}
-
-html[data-theme="darkly"] [class*="subtle"] {
-    background-color: #303030 !important;
 }

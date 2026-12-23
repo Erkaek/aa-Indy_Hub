@@ -430,7 +430,7 @@ html[data-theme="darkly"] .bp-request-card__metric--corp {
 .blueprint-title {
     font-size: 1.15rem;
     font-weight: 600;
-    color: var(--bs-primary);
+    color: var(--bs-primary-text-emphasis);
     margin-bottom: 0.1rem;
     word-break: break-word;
 }
@@ -1594,16 +1594,4 @@ html[data-theme="darkly"] .bp-chat-pill {
         text-align: center;
         width: 100%;
     }
-}
-
-/* Bootstrap utility classes overrides */
-html[data-theme="darkly"] .bg-body-tertiary,
-html[data-theme="darkly"] .bg-body-secondary,
-html[data-theme="darkly"] .bg-light,
-html[data-theme="darkly"] .bg-white {
-    background-color: #303030 !important;
-}
-
-html[data-theme="darkly"] [class*="subtle"] {
-    background-color: #303030 !important;
 }
