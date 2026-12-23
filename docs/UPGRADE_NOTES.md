@@ -1,6 +1,8 @@
 # Indy Hub — Upgrade Notes
 
-Follow the procedure for your installed version below.
+Start with the instructions for [your installed version](#choose-your-current-version).
+The steps below assume you already run 1.19.0. Earlier versions have additional
+requirements, including database migrations.
 
 ## Upgrading from 1.19.0 to 1.19.1
 
@@ -18,10 +20,28 @@ to keep collecting local usage before restarting your installation.
 - To stop collection, omit the setting or use `INDY_HUB_ANALYTICS = False`.
   Only the Python boolean `True` enables it.
 
-The change requires no new database migration. Follow your normal package or
-image update procedure and restart the web service, all Celery workers and
-Celery Beat with the same configuration. Beat reconciles the two reporting
-schedules on startup. No manual schedule edits are needed.
+### Install 1.19.1
+
+There are no new database migrations or dependency changes from 1.19.0.
+Deploy the updated templates and static files together.
+
+**Bare metal.** Activate the Alliance Auth virtual environment and run the
+following commands from the directory containing `manage.py`.
+
+```bash
+python -m pip install --upgrade 'indy-hub==1.19.1'
+python -m pip check
+python manage.py collectstatic --noinput
+```
+
+**Docker.** Set `indy-hub==1.19.1` in `conf/requirements.txt`, rebuild the
+Alliance Auth image and recreate the application containers. Run
+`auth collectstatic --noinput` in the updated gunicorn container if your stack
+does not collect static files automatically.
+
+Restart the web service, all Celery workers and Celery Beat with the same
+version and configuration. Beat reconciles the two reporting schedules on
+startup. No manual schedule edits are needed.
 
 ### Check the result
 
@@ -58,8 +78,7 @@ statistics, including whether the extension is reported as installed.
 
 The [contrast fixes](https://github.com/Erkaek/aa-Indy_Hub/issues/200) follow
 the theme selected in Alliance Auth. No theme setting or database change is
-required. Deploy the updated templates and static files together. If you manage
-static files manually, run `python manage.py collectstatic --noinput`.
+required.
 
 - In Darkly, check the Craft Planner loading steps, blueprint search and **Buy**
   totals, along with closed orders in **Material Exchange**.
@@ -131,17 +150,22 @@ For changes in this release, see the [changelog](../CHANGELOG.md#1190---2026-12-
 
 ## Standard upgrade
 
-For target version `1.19.0`, use the complete procedure
-[above](#upgrading-from-1183-to-1190). Run it once after completing any
-prerequisites for an older installed version below.
+From 1.19.0, use the [1.19.1 instructions](#upgrading-from-1190-to-1191).
+
+From 1.18.3 or earlier, complete any prerequisites for your installed version.
+Follow the [1.19.0 upgrade procedure](#upgrading-from-1183-to-1190), including
+the backup, worker, SDE and migration steps. For a direct upgrade to 1.19.1,
+use `indy-hub==1.19.1` in the install command or Docker requirements and
+[choose your local analytics setting](#upgrading-from-1190-to-1191) before
+restarting. Run the migration and static file commands once.
 
 If a previous manual file merge left obsolete files in the installation, follow
 [PROCESS_RESOLUTION_INSTALL.md](PROCESS_RESOLUTION_INSTALL.md).
 
 ## Choose your current version
 
-For `1.18.3`, follow the procedure above. For an older version, complete its
-additional prerequisites below, then follow that same procedure once.
+For 1.18.3 or earlier, review the [standard upgrade](#standard-upgrade)
+alongside the prerequisites for your installed version.
 
 | Current version   | Instructions                                              |
 | ----------------- | --------------------------------------------------------- |

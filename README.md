@@ -5,8 +5,8 @@ Indy Hub is an industry and Material Exchange application for
 alliances manage blueprints, industry jobs, copy requests, production projects,
 and internal material trading.
 
-Version `1.19.0` requires Python 3.12+, Django 5.2.20+, django-esi 10.2+ and django-eveonline-sde 2.
-See the [changelog](CHANGELOG.md#1190---2026-12-15) for changes since `1.18.3`
+Version `1.19.1` requires Python 3.12+, Django 5.2.20+, django-esi 10.2+ and django-eveonline-sde 2.
+See the [changelog](CHANGELOG.md#1191---2026-12-23) for changes since `1.19.0`
 and the [upgrade notes](docs/UPGRADE_NOTES.md) before updating an existing installation.
 
 ## Features
@@ -79,7 +79,7 @@ python manage.py collectstatic --noinput
 Add Indy Hub to `conf/requirements.txt`:
 
 ```text
-indy-hub==1.19.0
+indy-hub==1.19.1
 ```
 
 Add the applications to `conf/local.py`:
@@ -262,9 +262,13 @@ for offline archive checks and failure handling.
 
 ## Updating
 
-Follow the [upgrade procedure](docs/UPGRADE_NOTES.md#upgrading-from-1183-to-1190)
-for bare-metal or Docker installations. It includes the commands required for
-`1.19.0`; older releases have additional prerequisites on the same page.
+[Upgrading from 1.19.0 to 1.19.1](docs/UPGRADE_NOTES.md#upgrading-from-1190-to-1191)
+requires no new database migration. To keep local analytics and **Settings → User admin**,
+set `INDY_HUB_ANALYTICS = True` in `local.py`. Refresh static files and restart
+the web service, Celery workers and Beat.
+
+For earlier releases, [choose your installed version](docs/UPGRADE_NOTES.md#choose-your-current-version)
+before upgrading.
 
 ## Getting started
 
