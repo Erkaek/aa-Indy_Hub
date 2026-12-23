@@ -3,6 +3,9 @@
 # Standard Library
 import json
 
+# Third Party
+from bs4 import BeautifulSoup
+
 # Django
 from django.contrib.auth.models import User
 from django.test import TestCase
@@ -54,6 +57,13 @@ class ProjectWorkspaceProgressTests(TestCase):
             inclusion_mode="buy",
             metadata={"fit_group": "first"},
         )
+
+    def test_import_placeholder_is_a_multiline_eft_example(self):
+        response = self.client.get(self.url)
+        page = BeautifulSoup(response.content, "html.parser")
+        example = page.find(id="productionProjectSourceText")["placeholder"]
+        self.assertTrue(example.startswith("[Vedmak, Fleet]\n\n"))
+        self.assertTrue(example.endswith("Warp Disruptor II x2"))
 
     def test_prefetched_registry_and_api_apply_multiplier_once(self):
         response = self.client.get(self.url)

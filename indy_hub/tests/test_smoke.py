@@ -6,6 +6,9 @@ from decimal import Decimal
 from html.parser import HTMLParser
 from unittest.mock import patch
 
+# Third Party
+from bs4 import BeautifulSoup
+
 # Django
 from django.apps import apps
 from django.contrib.auth.models import Permission, User
@@ -2197,6 +2200,16 @@ class BlueprintCopyFulfillViewTests(TestCase):
         scope_script_id = f"bp-scope-options-{entry['id']}"
         self.assertIn(scope_script_id, html)
         self.assertIn("data-scope-trigger", html)
+
+        # Bootstrap puts its backdrop on body. The isolated workbench must
+        # not trap either dialog beneath that backdrop.
+        page = BeautifulSoup(html, "html.parser")
+        for modal_id in ("bpScopeSelectModal", "bpCopyCostBreakdownModal"):
+            with self.subTest(modal=modal_id):
+                modal = page.find(id=modal_id)
+                self.assertIsNotNone(modal)
+                self.assertIsNone(modal.find_parent(class_="fulfill-page"))
+                self.assertIsNotNone(modal.find(id=modal["aria-labelledby"]))
 
     def test_dual_source_corporate_rejection_keeps_personal_scope_visible(self) -> None:
         corp_id = 4_200_456

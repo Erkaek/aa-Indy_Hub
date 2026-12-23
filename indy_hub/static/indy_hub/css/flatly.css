@@ -1,0 +1,75 @@
+/* Flatly uses pale accent colors for fills. Pair them with the theme's
+ * emphasis colors on light surfaces, leaving the Alliance Auth shell alone. */
+html[data-theme="flatly"] .indy-hub-nav-link + .dropdown-menu {
+    --bs-dropdown-link-color: var(--bs-body-color);
+}
+
+html[data-theme="flatly"] main > .nav-padding {
+    & .text-success { color: var(--bs-success-text-emphasis) !important; }
+    & .text-warning { color: var(--bs-warning-text-emphasis) !important; }
+    & .text-info { color: var(--bs-info-text-emphasis) !important; }
+    & .text-danger { color: var(--bs-danger-text-emphasis) !important; }
+    & .text-body-tertiary { color: var(--bs-secondary-color) !important; }
+    & .text-secondary { color: var(--bs-secondary-text-emphasis) !important; }
+
+    & .alert {
+        color: var(--bs-alert-color);
+        background-color: var(--bs-alert-bg);
+    }
+
+    & .badge:is(.bg-success, .bg-warning, .bg-info, .bg-secondary, .bg-light, .text-bg-success, .text-bg-warning, .text-bg-info, .text-bg-secondary, .text-bg-light, .text-bg-dark) {
+        color: var(--bs-black) !important;
+    }
+
+    & :is(.btn-secondary, .btn-success, .btn-info, .btn-warning) {
+        --bs-btn-color: var(--bs-black);
+        --bs-btn-hover-color: var(--bs-black);
+        --bs-btn-active-color: var(--bs-black);
+    }
+
+    & .btn-danger { --bs-btn-color: var(--bs-black); }
+
+    & .btn-outline-secondary { --bs-btn-color: var(--bs-secondary-text-emphasis); }
+    & .btn-outline-info { --bs-btn-color: var(--bs-info-text-emphasis); }
+    & .btn-outline-warning { --bs-btn-color: var(--bs-warning-text-emphasis); }
+    & .btn-outline-success { --bs-btn-color: var(--bs-success-text-emphasis); }
+    & .btn-outline-danger { --bs-btn-color: var(--bs-danger-text-emphasis); }
+
+    & :is(.btn-outline-secondary, .btn-outline-info, .btn-outline-warning, .btn-outline-success, .btn-outline-danger) {
+        --bs-btn-hover-color: var(--bs-black);
+        --bs-btn-active-color: var(--bs-black);
+    }
+
+    & .page-header .btn-outline-secondary {
+        --bs-btn-color: var(--page-header-fg);
+    }
+
+    & .page-header .text-muted,
+    & .hero-section .text-muted {
+        color: var(--page-header-muted, var(--bs-white)) !important;
+    }
+
+    & .hero-section {
+        --indy-hero-gradient-end: var(--bs-primary);
+        --indy-hero-badge-fg: var(--bs-white);
+        --indy-hero-badge-bg: rgba(var(--bs-primary-rgb), 0.3);
+    }
+
+    & #settingsTabs .nav-link:not(.disabled) {
+        color: var(--bs-primary);
+    }
+
+    & .bp-action--request,
+    & .spec-badge--green {
+        color: var(--bs-success-text-emphasis) !important;
+    }
+
+    & .fulfill-owner:not(.fulfill-owner--personal, .fulfill-owner--corp) {
+        color: var(--bs-info-text-emphasis);
+    }
+
+    & .craft-stat-label,
+    & .craft-kpi-label {
+        color: var(--bs-secondary-text-emphasis);
+    }
+}

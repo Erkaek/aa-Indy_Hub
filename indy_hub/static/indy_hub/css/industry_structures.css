@@ -41,7 +41,7 @@
     font-weight: 800;
     text-transform: uppercase;
     letter-spacing: 0.08em;
-    color: rgba(var(--bs-body-color-rgb, 33, 37, 41), 0.54);
+    color: var(--bs-secondary-color);
 }
 
 .structure-command-card__value {
@@ -51,7 +51,7 @@
 }
 
 .structure-command-card__meta {
-    color: rgba(var(--bs-body-color-rgb, 33, 37, 41), 0.62);
+    color: var(--bs-secondary-color);
     font-size: 0.78rem;
 }
 
@@ -79,7 +79,7 @@
     font-size: 0.72rem;
     text-transform: uppercase;
     letter-spacing: 0.06em;
-    color: rgba(var(--bs-body-color-rgb, 33, 37, 41), 0.56);
+    color: var(--bs-secondary-color);
 }
 
 .structure-zone__header {
@@ -327,7 +327,7 @@
     font-size: 0.62rem;
     text-transform: uppercase;
     letter-spacing: 0.04em;
-    color: rgba(var(--bs-body-color-rgb, 33, 37, 41), 0.56);
+    color: var(--bs-secondary-color);
 }
 
 .structure-activity-item__tax input,
@@ -515,7 +515,7 @@
     font-weight: 700;
     text-transform: uppercase;
     letter-spacing: 0.05em;
-    color: rgba(var(--bs-body-color-rgb, 33, 37, 41), 0.56);
+    color: var(--bs-secondary-color);
 }
 
 .structure-preview-stack .structure-surface {
@@ -875,7 +875,7 @@
     font-weight: 700;
     text-transform: uppercase;
     letter-spacing: 0.08em;
-    color: rgba(var(--bs-body-color-rgb, 33, 37, 41), 0.56);
+    color: var(--bs-secondary-color);
 }
 
 .structure-rig-advisor-panel-title {
@@ -1015,7 +1015,7 @@
     font-weight: 700;
     text-transform: uppercase;
     letter-spacing: 0.08em;
-    color: rgba(var(--bs-body-color-rgb, 33, 37, 41), 0.56);
+    color: var(--bs-secondary-color);
 }
 
 .structure-rig-advisor-coverage {
@@ -1167,7 +1167,7 @@
     font-size: 0.6rem;
     text-transform: uppercase;
     letter-spacing: 0.08em;
-    color: rgba(var(--bs-body-color-rgb, 33, 37, 41), 0.56);
+    color: var(--bs-secondary-color);
 }
 
 .structure-registry-fact dd {

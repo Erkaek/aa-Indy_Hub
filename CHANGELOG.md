@@ -11,7 +11,9 @@ Entries should stay short and grouped by meaningful outcomes. Each release shoul
 
 ### Fixed
 
-- [#200](https://github.com/Erkaek/aa-Indy_Hub/issues/200) — Restored readable text in Alliance Auth's Darkly theme, including the Craft Planner's loading steps, purchase summary, reference prices, grouped rows, totals and status badges.
+- [#200](https://github.com/Erkaek/aa-Indy_Hub/issues/200) — Restored readable text in Darkly across the Craft Planner, Material Exchange, blueprints, copy negotiations and settings. Improved contrast for shared controls, status badges and selected materials in Flatly.
+- Fixed the overlay blocking the choice of personal or corporate blueprints when accepting a copy request.
+- The structure registry and closed orders now fit narrow screens. Project imports show a multiline EFT example.
 
 ### Changed
 

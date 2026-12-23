@@ -658,7 +658,7 @@ html[data-theme="darkly"] .requests-panel {
 }
 
 .bp-request-counter strong {
-    color: var(--bs-primary);
+    color: var(--bs-primary-text-emphasis);
     font-size: 1.25rem;
 }
 
@@ -1115,11 +1115,11 @@ html[data-theme="darkly"] .requests-panel {
     opacity: 0.85;
 }
 
-.fulfill-status.bg-success { color: var(--bs-success) !important; }
-.fulfill-status.bg-warning { color: var(--bs-warning) !important; }
-.fulfill-status.bg-danger { color: var(--bs-danger) !important; }
-.fulfill-status.bg-info { color: var(--bs-info) !important; }
-.fulfill-status.bg-secondary { color: var(--bs-secondary) !important; }
+.fulfill-status.bg-success { color: var(--bs-success-text-emphasis) !important; }
+.fulfill-status.bg-warning { color: var(--bs-warning-text-emphasis) !important; }
+.fulfill-status.bg-danger { color: var(--bs-danger-text-emphasis) !important; }
+.fulfill-status.bg-info { color: var(--bs-info-text-emphasis) !important; }
+.fulfill-status.bg-secondary { color: var(--bs-secondary-text-emphasis) !important; }
 
 .fulfill-card__buttons {
     display: flex;

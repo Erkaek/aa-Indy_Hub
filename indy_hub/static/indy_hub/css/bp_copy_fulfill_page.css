@@ -1,6 +1,6 @@
 /* ============================================================
     Fulfill Page  –  bp_copy_fulfill_page.css
-    All rules scoped to .fulfill-page to prevent global impact.
+    The workbench uses .fulfill-page. Its dialogs are siblings.
     ============================================================ */
 
 /* ── Design tokens ──────────────────────────────────────────── */
@@ -12,12 +12,12 @@
     --fp-border-mid:  #aabdd8;
     --fp-ink:         #152236;
     --fp-ink-soft:    #4a617d;
-    --fp-ink-muted:   #7891ab;
-    --fp-brand:       #1169d9;
+    --fp-ink-muted:   #516780;
+    --fp-brand:       #105fbd;
     --fp-brand-soft:  #e4efff;
-    --fp-accent:      #d97706;
-    --fp-success:     #0a9560;
-    --fp-danger:      #d03535;
+    --fp-accent:      #935006;
+    --fp-success:     #08714c;
+    --fp-danger:      #b62d2d;
     --fp-shadow-sm:   0 2px 8px rgba(16, 34, 60, 0.07);
     --fp-shadow-md:   0 6px 22px rgba(16, 34, 60, 0.12);
     --fp-radius:      0.85rem;
@@ -194,7 +194,7 @@ html[data-theme="darkly"] .fulfill-page {
 }
 
 .fulfill-page .fulfill-reference-tab.is-active {
-    color: #fff;
+    color: var(--bs-body-bg);
     border-color: var(--fp-brand);
     background: var(--fp-brand);
 }
@@ -751,19 +751,16 @@ html[data-theme="darkly"] .fulfill-page .fulfill-request-item.is-active {
     color: var(--fp-muted);
 }
 
-.fwp-cost-breakdown-table {
-    margin-bottom: 0;
-}
-
+/* This dialog lives outside .fulfill-page and its local palette. */
 .fwp-cost-breakdown-table tbody tr td {
     padding: 0.45rem 0.7rem;
-    border-color: var(--fp-border, rgba(127, 127, 127, 0.18));
+    border-color: var(--bs-border-color);
 }
 
 /* Section headers (colored band) */
 .fwp-cost-breakdown-table tbody tr.fwp-cost-breakdown-table__header td {
-    background: var(--fp-brand, #2c6cf6);
-    color: #fff;
+    background: var(--bs-primary);
+    color: var(--bs-white);
     font-weight: 700;
     font-size: 0.78rem;
     letter-spacing: 0.08em;
@@ -777,34 +774,34 @@ html[data-theme="darkly"] .fulfill-page .fulfill-request-item.is-active {
 /* Bold subtotal rows */
 .fwp-cost-breakdown-table tbody tr.fwp-cost-breakdown-table__bold td {
     font-weight: 700;
-    border-top: 1px solid var(--fp-border-mid, rgba(127, 127, 127, 0.4));
+    border-top: 1px solid var(--bs-border-color);
 }
 
 /* Tax rows shown in red */
 .fwp-cost-breakdown-table tbody tr.fwp-cost-breakdown-table__danger td {
-    color: var(--fp-danger, #d03535);
+    color: var(--bs-danger-text-emphasis);
 }
 
 /* Bonus rows shown in green (reductions) */
 .fwp-cost-breakdown-table tbody tr.fwp-cost-breakdown-table__success td {
-    color: var(--fp-success, #16a34a);
+    color: var(--bs-success-text-emphasis);
 }
 
 /* Secondary informational row (e.g. per-copy cost when total is shown) */
 .fwp-cost-breakdown-table tbody tr.fwp-cost-breakdown-table__muted td {
-    color: var(--fp-muted, #6b7280);
+    color: var(--bs-secondary-color);
     font-size: 0.85rem;
     font-style: italic;
 }
 
 /* Grand total — large, bold, colored background */
 .fwp-cost-breakdown-table tbody tr.fwp-cost-breakdown-table__grand td {
-    background: var(--fp-brand, #2c6cf6);
-    color: #fff;
+    background: var(--bs-primary);
+    color: var(--bs-white);
     font-weight: 800;
     font-size: 1.05rem;
     padding: 0.7rem 0.7rem;
-    border-top: 2px solid var(--fp-brand, #2c6cf6);
+    border-top: 2px solid var(--bs-primary);
 }
 
 .fwp-cost-breakdown-table td:last-child {

@@ -197,7 +197,7 @@
     gap: 0.5rem;
     align-items: center;
     margin-bottom: 0.6rem;
-    color: var(--bs-primary);
+    color: var(--bs-primary-text-emphasis);
     font-size: 0.72rem;
     font-weight: 700;
     letter-spacing: 0.1em;
@@ -305,7 +305,7 @@ button.admin-users-summary-card:hover {
 .admin-users-preset:hover {
     border-color: rgba(var(--bs-primary-rgb), 0.2);
     background: rgba(var(--bs-primary-rgb), 0.08);
-    color: var(--bs-primary);
+    color: var(--bs-primary-text-emphasis);
 }
 
 .admin-users-bulk-bar {

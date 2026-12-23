@@ -181,12 +181,12 @@ html[data-theme="darkly"] .me-hub-banner-label {
 
 .me-hub-action-card[data-accent="success"] .me-hub-action-badge {
     background: var(--me-success-soft);
-    color: var(--me-success);
+    color: var(--bs-success-text-emphasis);
 }
 
 .me-hub-action-card[data-accent="info"] .me-hub-action-badge {
     background: var(--me-info-soft);
-    color: var(--me-info);
+    color: var(--bs-info-text-emphasis);
 }
 
 .me-hub-action-desc {
@@ -549,7 +549,7 @@ html[data-theme="darkly"] .status-pending {
 .me-character-tabs .nav-link.active {
     background: rgba(var(--bs-success-rgb), 0.16);
     border-color: rgba(var(--bs-success-rgb), 0.45);
-    color: var(--bs-success);
+    color: var(--bs-success-text-emphasis);
 }
 
 .me-character-tabs .nav-link .badge {
@@ -1111,11 +1111,7 @@ html[data-theme="darkly"] .invoice-total {
 .empty-invoice {
     text-align: center;
     padding: 2rem;
-    color: var(--bs-secondary);
-}
-
-html[data-theme="darkly"] .empty-invoice {
-    color: var(--bs-secondary);
+    color: var(--bs-secondary-color);
 }
 
 /* Admin ledger layout */
@@ -1418,11 +1414,11 @@ html[data-theme="darkly"] .me-user-order-row.status-anomaly_rejected {
 }
 
 .me-order-kind-sell {
-    color: var(--bs-success);
+    color: var(--bs-success-text-emphasis);
 }
 
 .me-order-kind-buy {
-    color: var(--me-buy-accent);
+    color: var(--bs-info-text-emphasis);
 }
 
 .me-order-flow-inline {
@@ -1527,7 +1523,7 @@ html[data-theme="darkly"] .me-user-order-ref {
 .me-user-order-meta {
     display: block;
     font-size: 0.78rem;
-    color: #64748b;
+    color: var(--bs-secondary-color);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -1664,7 +1660,7 @@ html[data-theme="darkly"] .me-user-order-meta {
 
 .me-admin-order-items {
     display: block;
-    color: #64748b;
+    color: var(--bs-secondary-color);
     line-height: 1.25;
     white-space: nowrap;
     overflow: hidden;
@@ -1783,7 +1779,7 @@ html[data-theme="darkly"] .me-order-progress-compact .step {
     border-radius: 999px;
     border: 1px solid rgba(var(--bs-warning-rgb), 0.65);
     background: rgba(var(--bs-warning-rgb), 0.2);
-    color: #b45309;
+    color: var(--bs-warning-text-emphasis);
     font-size: 0.72rem;
     font-weight: 800;
     letter-spacing: 0.01em;
@@ -1821,8 +1817,7 @@ html[data-theme="darkly"] .me-order-progress-point.current.anomaly-current {
 
 html[data-theme="darkly"] .me-order-anomaly-badge {
     border-color: rgba(var(--bs-warning-rgb), 0.72);
-    background: rgba(var(--bs-warning-rgb), 0.24);
-    color: #fbbf24;
+    background: var(--bs-warning-bg-subtle);
 }
 
 html[data-theme="darkly"] .me-order-progress-active-segment {
@@ -1977,7 +1972,7 @@ html[data-theme="darkly"] .admin-divider-line {
 .me-panel-action-btn {
     border: 1px solid rgba(13, 110, 253, 0.45);
     background: rgba(13, 110, 253, 0.12);
-    color: #0d6efd;
+    color: var(--bs-primary-text-emphasis);
     font-weight: 600;
 }
 
@@ -2054,6 +2049,70 @@ html[data-theme="darkly"] .admin-panel-toggle-count {
 
 .refresh-progress-bar {
     width: 0%;
+}
+
+/* Closed orders share the available width with the other history panel. */
+.history-panel {
+    container: order-history / inline-size;
+    background: var(--bs-body-bg);
+    border: 1px solid var(--bs-border-color);
+    border-radius: 0.75rem;
+    box-shadow: 0 0.625rem 1.75rem rgba(var(--bs-black-rgb), 0.08);
+}
+
+.history-table th {
+    text-transform: uppercase;
+    font-size: 0.75rem;
+    letter-spacing: 0.025rem;
+}
+
+.history-table td {
+    vertical-align: middle;
+    overflow-wrap: anywhere;
+}
+
+@container order-history (max-width: 28rem) {
+    .history-table thead {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+    }
+
+    .history-table tbody,
+    .history-table tr {
+        display: block;
+    }
+
+    .history-table tr + tr {
+        margin-top: 0.5rem;
+        padding-top: 0.5rem;
+        border-top: 1px solid var(--bs-border-color);
+    }
+
+    .history-table td {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.75rem;
+        border: 0;
+        text-align: end;
+    }
+
+    .history-table td::before {
+        /* Screen readers already have the column headings. */
+        content: attr(data-label);
+        content: attr(data-label) / "";
+        color: var(--bs-secondary-color);
+        font-size: 0.875rem;
+        font-weight: 400;
+        text-align: start;
+    }
+
+    .history-table .badge {
+        white-space: normal;
+    }
 }
 
 /* Transactions page */
@@ -2183,13 +2242,13 @@ html[data-theme="darkly"] .admin-panel-toggle-count {
 }
 
 .me-tx-pill--sell {
-    color: #0b7285;
+    color: var(--bs-info-text-emphasis);
     background: rgba(13, 202, 240, 0.14);
     border-color: rgba(13, 202, 240, 0.24);
 }
 
 .me-tx-pill--buy {
-    color: #16794c;
+    color: var(--bs-success-text-emphasis);
     background: rgba(25, 135, 84, 0.14);
     border-color: rgba(25, 135, 84, 0.24);
 }
@@ -2315,11 +2374,11 @@ html[data-theme="darkly"] .admin-panel-toggle-count {
 }
 
 .me-net-flow.is-positive strong {
-    color: var(--bs-success, #198754);
+    color: var(--bs-success-text-emphasis);
 }
 
 .me-net-flow.is-negative strong {
-    color: var(--bs-danger, #dc3545);
+    color: var(--bs-danger-text-emphasis);
 }
 
 html[data-theme="darkly"] .me-transactions-table tbody tr:hover td {

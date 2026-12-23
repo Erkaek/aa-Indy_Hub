@@ -24,7 +24,7 @@
 
                     <div class="alert alert-warning" role="alert">
                         <div class="fw-semibold">{{ project.name }}</div>
-                        <div class="small text-muted mt-1">
+                        <div class="small mt-1">
                             {% trans "Status:" %} {{ project.get_status_display }}<br>
                             {% trans "Input mode:" %} {{ project.get_source_kind_display }}<br>
                             {% trans "Selected items:" %} {{ project.summary.selected_items|default:0|intcomma }}<br>

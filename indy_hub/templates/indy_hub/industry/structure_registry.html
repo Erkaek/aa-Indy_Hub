@@ -14,7 +14,7 @@
 <div class="container-fluid py-4">
     {% include "indy_hub/partials/page_header.html" with icon_class="fas fa-sitemap" title=_("Structure Registry") subtitle=_("Browse the structures already saved in Indy Hub and inspect their resolved hull and rig bonuses.") back_url=back_to_industry_url back_label=_("Back to Jobs") %}
 
-    <div class="d-grid gap-3">
+    <div class="d-flex flex-column gap-3">
         <section class="border border-primary-subtle rounded bg-primary-subtle p-3">
             <form method="get" class="row g-2 align-items-end">
                 <div class="col-12 col-lg">
@@ -598,7 +598,7 @@
                                 </div>
                             {% endif %}
                             <div class="alert alert-info d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
-                                <span class="fw-semibold">how to manual data coyp</span>
+                                <span class="fw-semibold">{% trans "How to copy structure data" %}</span>
                                 <button
                                     type="button"
                                     class="btn btn-sm btn-outline-primary rounded-pill"
@@ -634,7 +634,7 @@
             <div class="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable">
                 <div class="modal-content">
                     <div class="modal-header">
-                        <h5 class="modal-title">how to manual data coyp</h5>
+                        <h5 class="modal-title">{% trans "How to copy structure data" %}</h5>
                         <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{% trans 'Close' %}"></button>
                     </div>
                     <div class="modal-body text-center">

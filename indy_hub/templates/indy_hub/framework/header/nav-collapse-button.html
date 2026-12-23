@@ -1,7 +1,7 @@
 {% comment %}Reusable nav link for Indy Hub headers{% endcomment %}
 {% with extra_class=link_class|default:btn_class %}
 <li class="nav-item{% if item_class %} {{ item_class }}{% endif %}">
-    <a class="nav-link d-flex align-items-center gap-2{% if extra_class %} {{ extra_class }}{% endif %}" href="{{ url }}">
+    <a class="nav-link indy-hub-nav-link d-flex align-items-center gap-2{% if extra_class %} {{ extra_class }}{% endif %}" href="{{ url }}">
         {% if fa_icon %}
             {% if icon_on_mobile %}
                 <span class="d-inline-flex d-lg-none">

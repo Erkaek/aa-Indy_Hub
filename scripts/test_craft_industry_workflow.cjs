@@ -170,8 +170,14 @@ async function main() {
                 layers.forEach(paint);
                 const background = luminance();
                 const style = getComputedStyle(element, pseudo ? '::' + pseudo : null);
-                if (pseudo && style.content === 'none') throw new Error('Missing generated content ' + selector);
+                if (pseudo === 'placeholder') {
+                    if (!element.matches(':placeholder-shown')) throw new Error('Missing placeholder ' + selector);
+                } else if (pseudo && style.content === 'none') {
+                    throw new Error('Missing generated content ' + selector);
+                }
+                ctx.globalAlpha = Number(style.opacity);
                 paint(style.color);
+                ctx.globalAlpha = 1;
                 const text = luminance();
                 return [selector, (Math.max(text, background) + 0.05) / (Math.min(text, background) + 0.05)];
             });
@@ -189,6 +195,18 @@ async function main() {
             '.grand-total-material-cost',
             stacked ? '#financialItemsBody tr[data-type-id] td:nth-child(2)::before' : '.craft-financial-table thead th',
         ]);
+    }
+    async function verifyBlueprintSearchContrast() {
+        await page.locator('#configure-tab-btn').click();
+        await waitReady();
+        const search = page.locator('#blueprintSearchInput');
+        await verifyDarklyContrast('#configure-pane', ['#blueprintSearchInput::placeholder']);
+        await search.fill('Confessor');
+        await verifyDarklyContrast('#configure-pane', ['#blueprintSearchInput']);
+        await page.locator('#clearSearch').click();
+        assert.equal(await search.inputValue(), '');
+        await page.locator('#buy-tab-btn').click();
+        await waitReady();
     }
     async function verifyLoadingContrast() {
         // Replay the real steps after the theme loads. Freeze the second step so
@@ -246,13 +264,16 @@ async function main() {
         }
         await reopen('buy');
         if (theme === 'darkly') {
+            await verifyBlueprintSearchContrast();
             await verifyPurchaseContrast();
             await verifyLoadingContrast();
             const desktop = page.viewportSize();
             await enterMobileLayout();
+            await verifyBlueprintSearchContrast();
             await verifyPurchaseContrast();
             await verifyLoadingContrast();
             await page.setViewportSize(desktop);
+            passed.push('Darkly blueprint search placeholder and entered text are legible at desktop and mobile widths');
             passed.push('Darkly loading panel and pending, current and completed steps have readable contrast at desktop and mobile widths');
             passed.push('Darkly purchase summary, prices, badges and totals have readable contrast at desktop and mobile widths');
         }

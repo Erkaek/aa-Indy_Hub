@@ -3416,11 +3416,6 @@ html[data-theme="darkly"] .craft-header-icon {
     border-radius: 0.375rem 0 0 0.375rem;
 }
 
-#blueprintSearchInput::placeholder {
-    color: var(--bs-secondary);
-    opacity: 0.7;
-}
-
 #clearSearch {
     border-radius: 0 0.375rem 0.375rem 0;
 }
@@ -3541,6 +3536,7 @@ html[data-theme="darkly"] .craft-bulk-actions {
 
 html[data-theme="darkly"] #blueprintSearchInput {
     background: var(--bs-body-bg);
+    color: var(--bs-body-color);
     border-color: var(--bs-border-color);
 }
 

@@ -609,6 +609,7 @@ html[data-theme="darkly"] .simulation-footer .timestamp {
     min-width: 3rem;
     font-size: 0.72rem;
     font-weight: 700;
+    color: var(--bs-black);
     background: linear-gradient(90deg, #0ea5e9, #22c55e);
 }
 
@@ -1202,10 +1203,6 @@ html[data-theme="darkly"] .empty-icon {
 .projects-registry {
     --reg-border: rgb(148 163 184 / 22%);
     --reg-row-hover: rgb(59 130 246 / 6%);
-    --reg-text-muted: #64748b;
-}
-
-html[data-theme="darkly"] .projects-registry {
     --reg-text-muted: var(--bs-secondary-color);
 }
 
@@ -1244,7 +1241,7 @@ html[data-theme="darkly"] .projects-registry {
 .registry-summary__chip--draft strong { color: #2563eb; }
 
 .registry-summary__chip--saved i,
-.registry-summary__chip--saved strong { color: #16a34a; }
+.registry-summary__chip--saved strong { color: var(--bs-success-text-emphasis); }
 
 .registry-summary__chip--prod i,
 .registry-summary__chip--prod strong { color: #1d4ed8; }
@@ -1588,11 +1585,9 @@ html[data-theme="darkly"] .project-id__name { color: #f8fafc; }
 }
 
 .scope-tag i { font-size: 0.7rem; }
-.scope-tag--craft { background: rgb(34 197 94 / 14%); color: #15803d; }
-.scope-tag--buy   { background: rgb(245 158 11 / 14%); color: #b45309; }
+.scope-tag--craft { background: rgb(34 197 94 / 14%); color: var(--bs-success-text-emphasis); }
+.scope-tag--buy   { background: rgb(245 158 11 / 14%); color: var(--bs-warning-text-emphasis); }
 
-html[data-theme="darkly"] .scope-tag--craft { color: var(--bs-success-text-emphasis); }
-html[data-theme="darkly"] .scope-tag--buy { color: var(--bs-warning-text-emphasis); }
 html[data-theme="darkly"] .scope-cell__main strong { color: #f8fafc; }
 
 /* --- Production cell --- */

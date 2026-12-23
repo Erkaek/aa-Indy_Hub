@@ -480,12 +480,12 @@ html[data-theme="darkly"] .card-coming-soon {
 
 .overview-focus-panel--sharing .overview-focus-panel__count {
     background: rgba(var(--bs-warning-rgb), 0.92);
-    color: var(--bs-warning-text-emphasis);
+    color: var(--bs-black);
 }
 
 .overview-focus-panel--material .overview-focus-panel__count {
     background: rgba(var(--bs-info-rgb), 0.92);
-    color: var(--bs-info-text-emphasis);
+    color: var(--bs-black);
 }
 
 .overview-focus-panel__chips {
@@ -1342,7 +1342,7 @@ html[data-theme="darkly"] .share-mode-chip.is-active {
     font-weight: 700;
     letter-spacing: 0.08em;
     text-transform: uppercase;
-    color: rgba(var(--bs-primary-rgb), 0.88);
+    color: var(--bs-primary-text-emphasis);
 }
 
 .corp-page-access-head-cell + .corp-page-access-head-cell {
@@ -1780,5 +1780,4 @@ html[data-theme="darkly"] .section-heading .section-title {
 
 html[data-theme="darkly"] .text-muted {
     color: var(--bs-secondary-color) !important;
-    opacity: 0.8;
 }
