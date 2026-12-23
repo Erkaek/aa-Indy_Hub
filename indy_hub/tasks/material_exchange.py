@@ -39,6 +39,7 @@ from indy_hub.services.asset_cache import (
 from indy_hub.services.esi_client import (
     ESIClientError,
     ESIForbiddenError,
+    ESIIncompleteSnapshotError,
     ESITokenError,
     ESIUnmodifiedError,
     get_rate_limit_reset_seconds,
@@ -87,17 +88,14 @@ def _get_material_exchange_accepted_locations(
         return []
 
     rows: list[dict[str, int | str]] = []
-    try:
-        for location in config.accepted_locations.all().order_by("sort_order", "id"):
-            rows.append(
-                {
-                    "structure_id": int(location.structure_id),
-                    "structure_name": str(location.structure_name or ""),
-                    "hangar_division": int(location.hangar_division),
-                }
-            )
-    except Exception:
-        rows = []
+    for location in config.accepted_locations.all().order_by("sort_order", "id"):
+        rows.append(
+            {
+                "structure_id": int(location.structure_id),
+                "structure_name": str(location.structure_name or ""),
+                "hangar_division": int(location.hangar_division),
+            }
+        )
 
     if rows:
         return rows
@@ -623,138 +621,100 @@ def _me_buy_stock_refresh_progress_key(corporation_id: int) -> str:
     return f"indy_hub:material_exchange:buy_stock_refresh:{int(corporation_id)}"
 
 
-@shared_task(
-    autoretry_for=(Exception,),
-    retry_kwargs={"max_retries": 3, "countdown": 5},
-    rate_limit="100/m",
-    time_limit=300,
-    soft_time_limit=280,
-)
+def _stock_retry_delay(exc):
+    if (
+        isinstance(exc, (ESIErrorLimitException, ESIBucketLimitException))
+        or getattr(exc, "status_code", None) == 429
+    ):
+        return get_rate_limit_reset_seconds(exc, fallback=60)
+    if 500 <= int(getattr(exc, "status_code", None) or 0) < 600:
+        return get_retry_after_seconds(exc, fallback=60, minimum=5)
+    return None
+
+
+@shared_task(rate_limit="100/m", time_limit=300, soft_time_limit=280)
 def refresh_material_exchange_buy_stock(corporation_id: int) -> None:
-    """Refresh corporation assets and update Material Exchange stock for buy page.
-
-    Progress is stored in the Django cache and consumed by the buy page.
-    """
-    logger.info("Starting buy stock refresh task for corporation %s", corporation_id)
-
-    progress_key = _me_buy_stock_refresh_progress_key(int(corporation_id))
-    ttl_seconds = 10 * 60
+    """Refresh once and expose the outcome of that same inventory to the buy page."""
+    progress_key = _me_buy_stock_refresh_progress_key(corporation_id)
+    ttl = 10 * 60
+    state = {"running": False, "finished": True, "error": None}
 
     try:
-        # Fetch fresh corp assets from ESI
-        logger.info("Fetching corporation assets from ESI for %s", corporation_id)
-        force_refresh_corp_assets(int(corporation_id))
+        _sync_stock_impl(corporation_id=corporation_id, force_refresh=True)
+    except (ESITokenError, ESIForbiddenError) as exc:
+        logger.warning("Cannot read corporation %s inventory: %s", corporation_id, exc)
+        state["error"] = "scope_missing"
+    except ESIIncompleteSnapshotError as exc:
+        logger.warning("Incomplete inventory for %s: %s", corporation_id, exc)
+        state["error"] = "incomplete"
+    except (ESIErrorLimitException, ESIBucketLimitException, ESIClientError) as exc:
+        logger.warning("ESI stock refresh failed for %s: %s", corporation_id, exc)
+        delay = _stock_retry_delay(exc)
+        if delay is None:
+            state["error"] = "refresh_failed"
+        elif 500 <= int(getattr(exc, "status_code", None) or 0) < 600:
+            delay = max(delay, ESI_DOWN_COOLDOWN_SECONDS)
+            state.update(
+                error="esi_down",
+                retry_at=_set_esi_cooldown(
+                    me_buy_stock_esi_cooldown_key(corporation_id),
+                    cooldown_seconds=delay,
+                ),
+            )
+        else:
+            state.update(
+                error="rate_limited",
+                retry_after_seconds=delay,
+                retry_at=timezone.now().timestamp() + delay,
+            )
+        if delay:
+            ttl = max(ttl, delay + 60)
+    except Exception:
+        logger.exception("Failed to refresh buy stock for %s", corporation_id)
+        state["error"] = "refresh_failed"
+    else:
+        state["last_refresh"] = timezone.now().isoformat()
 
-        # Now sync the material exchange stock based on fresh corp assets
-        logger.info("Syncing Material Exchange stock from refreshed corp assets")
-        _sync_stock_impl()
-
-        cache.set(
-            progress_key,
-            {
-                "running": False,
-                "finished": True,
-                "error": None,
-                "last_refresh": timezone.now().isoformat(),
-            },
-            ttl_seconds,
-        )
-    except (ESIErrorLimitException, ESIBucketLimitException) as exc:
-        delay = get_rate_limit_reset_seconds(exc)
-        logger.warning(
-            "ESI rate limit hit while refreshing buy stock for corporation %s; retrying in %ss: %s",
-            corporation_id,
-            delay,
-            exc,
-        )
+    cache.set(progress_key, state, ttl)
+    if state["error"] == "rate_limited":
+        # Publish only once. The UI can still show the cooldown if the broker fails.
         refresh_material_exchange_buy_stock.apply_async(
-            args=(int(corporation_id),),
-            countdown=delay,
-        )
-        cache.set(
-            progress_key,
-            {
-                "running": False,
-                "finished": True,
-                "error": "rate_limited",
-                "retry_after_seconds": delay,
-            },
-            ttl_seconds,
-        )
-    except ESIClientError as exc:
-        status_code = getattr(exc, "status_code", None)
-        if status_code and int(status_code) >= 500:
-            retry_at = _set_esi_cooldown(
-                me_buy_stock_esi_cooldown_key(int(corporation_id)),
-                cooldown_seconds=ESI_DOWN_COOLDOWN_SECONDS,
-            )
-            cache.set(
-                progress_key,
-                {
-                    "running": False,
-                    "finished": True,
-                    "error": "esi_down",
-                    "retry_at": retry_at,
-                },
-                ttl_seconds,
-            )
-            return
-        logger.exception(
-            "Failed to refresh buy stock for corporation %s: %s",
-            corporation_id,
-            exc,
-        )
-        cache.set(
-            progress_key,
-            {
-                "running": False,
-                "finished": True,
-                "error": "refresh_failed",
-            },
-            ttl_seconds,
-        )
-    except Exception as exc:
-        logger.exception(
-            "Failed to refresh buy stock for corporation %s: %s",
-            corporation_id,
-            exc,
-        )
-        cache.set(
-            progress_key,
-            {
-                "running": False,
-                "finished": True,
-                "error": "refresh_failed",
-            },
-            ttl_seconds,
+            args=(int(corporation_id),), countdown=state["retry_after_seconds"]
         )
 
 
 @shared_task(
     autoretry_for=(Exception,),
+    dont_autoretry_for=(
+        Reject,
+        ESIClientError,
+        ESIErrorLimitException,
+        ESIBucketLimitException,
+    ),
     retry_kwargs={"max_retries": 3, "countdown": 5},
     rate_limit="100/m",
     time_limit=300,
     soft_time_limit=280,
 )
-def sync_material_exchange_stock():
-    """
-    Celery task to sync material stock from ESI corp assets.
-    Delegates to the implementation function.
-    """
-    _sync_stock_impl()
+def sync_material_exchange_stock(*, force_refresh=False):
+    """Retry transient ESI failures only at the advertised time."""
+    try:
+        _sync_stock_impl(force_refresh=force_refresh)
+    except (ESIErrorLimitException, ESIBucketLimitException, ESIClientError) as exc:
+        delay = _stock_retry_delay(exc)
+        if delay is None:
+            raise
+        raise sync_material_exchange_stock.retry(exc=exc, countdown=delay)
 
 
-def _sync_stock_impl():
-    """
-    Implementation of material stock synchronization.
-    Can be called from Celery tasks or directly from other async tasks.
-    """
+def _sync_stock_impl(*, corporation_id=None, force_refresh=False):
+    """Reconcile only a verified inventory for the configured corporation."""
     try:
         config = MaterialExchangeConfig.objects.first()
-        if not config:
-            logger.warning("Material Exchange not configured - skipping stock sync")
-            return
+        if not config or (
+            corporation_id is not None and config.corporation_id != int(corporation_id)
+        ):
+            raise ValueError("Material Exchange corporation unavailable or changed")
 
         # Filter assets for each accepted structure and hangar division.
         # hangar_division maps to flag: CorpSAG1 = division 1, etc.
@@ -772,14 +732,8 @@ def _sync_stock_impl():
         for location in accepted_locations:
             hangar_division = int(location.get("hangar_division") or 0)
             target_flag = hangar_flag_map.get(hangar_division)
-            if not target_flag:
-                logger.warning(
-                    "Invalid hangar division %s on config %s; skipping location %s",
-                    hangar_division,
-                    config.pk,
-                    location.get("structure_id"),
-                )
-                continue
+            if not target_flag or not location.get("structure_id"):
+                raise ValueError("Invalid Material Exchange stock location")
             normalized_locations.append(
                 {
                     "structure_id": int(location.get("structure_id") or 0),
@@ -789,19 +743,21 @@ def _sync_stock_impl():
             )
 
         if not normalized_locations:
-            logger.warning(
-                "No valid accepted locations found on config %s; cannot filter assets",
-                config.pk,
-            )
-            return
+            raise ValueError("No valid Material Exchange stock locations")
 
         stock_updates: dict[int, int] = {}
-
-        corp_assets, assets_scope_missing = get_corp_assets_cached(
-            int(config.corporation_id)
-        )
+        if force_refresh:
+            corp_assets, assets_scope_missing = force_refresh_corp_assets(
+                int(config.corporation_id)
+            )
+        else:
+            corp_assets, assets_scope_missing = get_corp_assets_cached(
+                int(config.corporation_id), require_complete=True
+            )
         if assets_scope_missing:
-            logger.warning("Missing corp assets scope for %s", config.corporation_id)
+            raise ESITokenError("Missing corporation assets scope")
+        if not isinstance(corp_assets, list):
+            raise ESIIncompleteSnapshotError("Missing corporation inventory")
 
         effective_locations: list[dict[str, int | str]] = []
         for location in normalized_locations:
@@ -863,6 +819,20 @@ def _sync_stock_impl():
 
         # Update MaterialExchangeStock with atomic transaction
         with transaction.atomic():
+            locked = MaterialExchangeConfig.objects.select_for_update().get(
+                pk=config.pk
+            )
+            if (
+                locked.corporation_id != config.corporation_id
+                or locked.last_stock_sync != config.last_stock_sync
+                or _get_material_exchange_accepted_locations(locked)
+                != accepted_locations
+            ):
+                raise ValueError(
+                    "Stock or exchange configuration changed during refresh"
+                )
+            config = locked
+
             # Desired set of type_ids based on current corp assets
             desired_ids = {int(tid) for tid in stock_updates.keys()}
             now = timezone.now()
@@ -883,16 +853,6 @@ def _sync_stock_impl():
                 logger.info(
                     "Deleted %d obsolete stock items for config %s",
                     deleted_count,
-                    config.pk,
-                )
-
-            # If no assets found, ensure table reflects reality (empty)
-            if not desired_ids and current_ids:
-                deleted_count, _ = MaterialExchangeStock.objects.filter(
-                    config=config
-                ).delete()
-                logger.info(
-                    "Cleared all stock items for config %s (no assets in accepted locations)",
                     config.pk,
                 )
 
@@ -993,8 +953,9 @@ def _sync_stock_impl():
         except Exception as exc:  # pragma: no cover - defensive
             logger.warning("Auto price sync failed after stock sync: %s", exc)
 
-    except Exception as e:
-        logger.exception(f"Error syncing material exchange stock: {e}")
+    except Exception:
+        logger.exception("Error syncing Material Exchange stock")
+        raise
 
 
 @shared_task(

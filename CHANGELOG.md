@@ -12,6 +12,7 @@ Entries should stay short and grouped by meaningful outcomes. Each release shoul
 ### Fixed
 
 - Material Exchange checks the current Alliance Auth owner, corporation and amount before accepting contracts. Characters on the same account can trade for each other. A contract already linked to an order cannot settle a second one.
+- Material Exchange keeps the last known stock and its timestamp when a corporation inventory refresh fails or returns incomplete data. The buy page shows the failure and any ESI retry delay.
 
 ### Changed
 

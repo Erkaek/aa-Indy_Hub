@@ -41,6 +41,7 @@ from indy_hub.services.corporation_roles import fresh_role_snapshots
 from indy_hub.services.esi_client import (
     ESIClientError,
     ESIForbiddenError,
+    ESIIncompleteSnapshotError,
     ESITokenError,
     ESIUnmodifiedError,
     shared_client,
@@ -345,11 +346,58 @@ def _get_character_for_scope(corporation_id: int, scope: str, owner_user=None) -
     )
 
 
-def _refresh_corp_assets(
-    corporation_id: int, owner_user=None
-) -> tuple[list[dict], bool]:
-    """Fetch corporation assets from ESI and refresh the cache."""
+def _check_corporation_assets(assets: list[dict]) -> None:
+    """Reject malformed inventories before replacing either cache or stock."""
+    if not isinstance(assets, list):
+        raise ESIIncompleteSnapshotError("Missing corporation inventory")
+    items = set()
+    for asset in assets:
+        if (
+            not isinstance(asset, dict)
+            or not isinstance(asset.get("location_flag"), str)
+            or not asset["location_flag"].strip()
+            or any(
+                type(asset.get(key)) is not int or asset[key] <= 0
+                for key in ("item_id", "type_id", "location_id")
+            )
+            or type(asset.get("quantity")) is not int
+            or asset["item_id"] in items
+        ):
+            raise ESIIncompleteSnapshotError("Invalid or duplicate corporation asset")
+        items.add(asset["item_id"])
 
+
+def _recent_corp_snapshot(
+    corporation_id: int, max_age_minutes: int
+) -> list[dict] | None:
+    """A missing row set cannot prove a previously empty inventory."""
+    rows = CachedCorporationAsset.objects.filter(corporation_id=corporation_id)
+    latest = rows.order_by("-synced_at").values_list("synced_at", flat=True).first()
+    if not latest or timezone.now() - latest > timedelta(minutes=max_age_minutes):
+        return None
+
+    assets = list(
+        rows.values(
+            "item_id",
+            "type_id",
+            "quantity",
+            "location_id",
+            "location_flag",
+            "is_singleton",
+            "is_blueprint",
+            "synced_at",
+        )
+    )
+    if not assets or any(asset.pop("synced_at") != latest for asset in assets):
+        return None
+    _check_corporation_assets(assets)
+    return assets
+
+
+def _refresh_corp_assets(
+    corporation_id: int, owner_user=None, *, require_complete: bool = False
+) -> tuple[list[dict], bool]:
+    """Refresh the inventory. Only read-only callers can tolerate a failed fetch."""
     assets_scope_missing = False
     try:
         scope = "esi-assets.read_corporation_assets.v1"
@@ -416,17 +464,16 @@ def _refresh_corp_assets(
                 continue
 
         if assets is None:
-            if last_forbidden is not None:
-                raise last_forbidden
             if had_unmodified:
                 # Caller will fall back to DB cache (if any)
                 raise ESIUnmodifiedError(
                     f"ESI returned 304 for assets of corporation {int(corporation_id)}"
                 )
-            raise ESIClientError(
-                f"No usable character token found for corporation {corporation_id} assets"
-            )
+            if last_forbidden is not None:
+                raise last_forbidden
+            raise ESIIncompleteSnapshotError("No corporation asset snapshot returned")
 
+        _check_corporation_assets(assets)
         now = timezone.now()
         rows: list[CachedCorporationAsset] = []
         for asset in assets:
@@ -460,14 +507,25 @@ def _refresh_corp_assets(
 
         return assets, assets_scope_missing
 
-    except ESIUnmodifiedError:
+    except ESIUnmodifiedError as exc:
+        if require_complete:
+            cached = _recent_corp_snapshot(corporation_id, ASSET_CACHE_MAX_AGE_MINUTES)
+            if cached is None:
+                raise ESIIncompleteSnapshotError(
+                    "ESI returned 304 without a usable inventory"
+                ) from exc
+            return cached, False
         logger.debug(
             "Corporation assets not modified for %s; using cached assets",
             corporation_id,
         )
     except ESITokenError:
+        if require_complete:
+            raise
         assets_scope_missing = True
     except ESIForbiddenError as exc:
+        if require_complete:
+            raise
         if owner_user is not None:
             logger.debug(
                 "ESI assets forbidden for corp %s (user %s): %s",
@@ -480,8 +538,12 @@ def _refresh_corp_assets(
                 "ESI assets lookup failed for corp %s: %s", corporation_id, exc
             )
     except (ESIErrorLimitException, ESIBucketLimitException, ESIClientError) as exc:
+        if require_complete:
+            raise
         logger.warning("ESI assets lookup failed for corp %s: %s", corporation_id, exc)
     except Exception as exc:  # pragma: no cover - defensive
+        if require_complete:
+            raise
         logger.warning(
             "Unexpected error refreshing corp assets for %s: %s", corporation_id, exc
         )
@@ -494,6 +556,7 @@ def get_corp_assets_cached(
     *,
     owner_user=None,
     allow_refresh: bool = True,
+    require_complete: bool = False,
     max_age_minutes: int | None = None,
     as_queryset: bool = False,
     location_flags: list[str] | None = None,
@@ -506,6 +569,18 @@ def get_corp_assets_cached(
     """
 
     max_age = max_age_minutes or ASSET_CACHE_MAX_AGE_MINUTES
+    if require_complete:
+        if as_queryset or location_flags or values_fields:
+            raise ValueError("A complete inventory must be unfiltered and materialized")
+        cached = _recent_corp_snapshot(corporation_id, max_age)
+        if cached is not None:
+            return cached, False
+        if not allow_refresh:
+            raise ESIIncompleteSnapshotError("No recent corporation inventory")
+        return _refresh_corp_assets(
+            corporation_id, owner_user=owner_user, require_complete=True
+        )
+
     qs = CachedCorporationAsset.objects.filter(corporation_id=corporation_id)
     if location_flags:
         qs = qs.filter(location_flag__in=location_flags)
@@ -1236,7 +1311,7 @@ def get_corp_divisions_cached(
 def force_refresh_corp_assets(corporation_id: int) -> tuple[list[dict], bool]:
     """Force refresh of corp assets cache regardless of staleness."""
 
-    return _refresh_corp_assets(corporation_id)
+    return _refresh_corp_assets(corporation_id, require_complete=True)
 
 
 def force_refresh_corp_divisions(corporation_id: int) -> tuple[dict[int, str], bool]:

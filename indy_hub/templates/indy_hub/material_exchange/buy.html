@@ -51,7 +51,7 @@
         </div>
 
         {% if stock_refreshing %}
-        <div class="d-flex flex-column align-items-center justify-content-center py-5">
+        <div id="buyStockRefreshing" class="d-flex flex-column align-items-center justify-content-center py-5">
             <svg width="56" height="56" viewBox="0 0 24 24" aria-hidden="true" class="text-info">
                 <g stroke="currentColor" fill="none" stroke-width="1" stroke-linecap="round">
                     <circle cx="12" cy="12" r="10">
@@ -63,14 +63,17 @@
             </svg>
             <div class="mt-3 text-muted">{% trans "Refreshing via ESI (assets + prices)." %}</div>
         </div>
+        <div id="buyStockStatusUnknown" role="alert" class="alert alert-warning d-none">
+            {% trans "Unable to check the stock refresh. Quantities may be out of date." %}
+        </div>
         {% endif %}
 
-        <div class="{% if stock_refreshing %}d-none{% endif %}">
+        <div id="buyStockInfo" class="{% if stock_refreshing %}d-none{% endif %}">
             <div class="me-info-bar" role="status">
                 <i class="fas fa-clock" aria-hidden="true"></i>
                 <div class="me-info-bar-body">
                     <div class="me-info-bar-title">
-                        {% trans "Last update" %}:
+                        {% trans "Last stock update" %}:
                         {% if buy_last_update %}
                             {% with buy_utc=buy_last_update|timezone:"UTC" %}
                                 {{ buy_utc|date:"Y-m-d H:i" }} EVE
@@ -83,7 +86,9 @@
                         {% endif %}
                     </div>
                     <div class="me-info-bar-sub">
-                        {% if buy_next_refresh_minutes == 0 %}
+                        {% if buy_stock_progress.retry_after_minutes %}
+                            {% blocktrans with minutes=buy_stock_progress.retry_after_minutes %}Retry in about {{ minutes }} minute(s).{% endblocktrans %}
+                        {% elif buy_next_refresh_minutes == 0 %}
                             {% trans "Auto-refresh will run on the next page open." %}
                         {% elif buy_next_refresh_minutes %}
                             {% blocktrans with minutes=buy_next_refresh_minutes %}Auto-refresh runs on page open in about {{ minutes }} minute(s).{% endblocktrans %}
@@ -102,15 +107,27 @@
                 </div>
             </div>
 
-            {% if buy_stock_progress.error == "esi_down" %}
-            <div class="alert alert-warning d-flex align-items-start gap-2 mb-3" role="status">
+            {% if buy_stock_progress.error %}
+            <div id="buyStockWarning" class="alert alert-warning d-flex align-items-start gap-2 mb-3" role="status">
                 <i class="fas fa-cloud-bolt mt-1" aria-hidden="true"></i>
                 <div>
-                    <div class="fw-semibold">{% trans "ESI is temporarily unavailable. Using cached stock." %}</div>
-                    {% if buy_stock_progress.retry_after_minutes %}
-                    <small class="text-muted">
-                        {% blocktrans with minutes=buy_stock_progress.retry_after_minutes %}Retry in about {{ minutes }} minute(s).{% endblocktrans %}
-                    </small>
+                    {% if buy_stock_progress.error == "esi_down" and buy_last_update %}
+                        {% trans "ESI is temporarily unavailable. Using cached stock." %}
+                    {% elif buy_stock_progress.error == "esi_down" %}
+                        {% trans "ESI is temporarily unavailable." %}
+                    {% elif buy_stock_progress.error == "rate_limited" %}
+                        {% trans "ESI has temporarily limited inventory requests." %}
+                    {% elif buy_stock_progress.error == "scope_missing" %}
+                        {% trans "Check the corporation asset token and character roles." %}
+                    {% elif buy_stock_progress.error == "incomplete" %}
+                        {% trans "A complete corporation inventory was unavailable." %}
+                    {% else %}
+                        {% trans "Stock refresh failed." %}
+                    {% endif %}
+                    {% if not buy_last_update %}
+                        {% trans "No successful stock refresh has been recorded." %}
+                    {% elif buy_stock_progress.error != "esi_down" %}
+                        {% trans "Stock is unchanged and may be out of date." %}
                     {% endif %}
                 </div>
             </div>
@@ -583,42 +600,30 @@ document.addEventListener('DOMContentLoaded', function() {
     // Live stock refresh progress
     {% if stock_refreshing %}
     const statusUrl = '{% url "indy_hub:material_exchange_buy_stock_refresh_status" %}';
-    console.log('Stock polling enabled. Current stock_refreshing:', {{ stock_refreshing|lower }});
 
     async function pollStockProgress() {
         try {
             const resp = await fetch(statusUrl, { headers: { 'X-Requested-With': 'XMLHttpRequest' } });
-            if (!resp.ok) {
-                return;
-            }
+            if (!resp.ok) throw new Error('Stock status unavailable');
             const data = await resp.json();
-            console.log('Poll status response:', data);
-
             if (data.running) {
-                console.log('Task still running, will poll again in 1s');
                 setTimeout(pollStockProgress, 1000);
                 return;
             }
+            if (!data.finished) throw new Error('Stock refresh status expired');
 
-            // When finished successfully, reload to show updated stock
-            if (data.finished && !data.error) {
-                console.log('Stock refresh finished successfully! Reloading page with refreshed=1');
-                const url = new URL(window.location.href);
-                if (url.searchParams.get('refreshed') !== '1') {
-                    url.searchParams.set('refreshed', '1');
-                    setTimeout(() => window.location.replace(url.toString()), 300);
-                }
-            } else {
-                console.log('Task finished with error:', data.error);
-            }
-        } catch (e) {
-            console.error('Poll error:', e);
+            // Render both success and failure without dispatching a second refresh.
+            const url = new URL(window.location.href);
+            url.searchParams.set('refreshed', '1');
+            window.location.replace(url.toString());
+        } catch {
+            document.getElementById('buyStockRefreshing').classList.add('d-none');
+            document.getElementById('buyStockInfo').classList.remove('d-none');
+            document.getElementById('buyStockStatusUnknown').classList.remove('d-none');
         }
     }
 
     pollStockProgress();
-    {% else %}
-    console.log('Stock polling DISABLED - stock_refreshing is False');
     {% endif %}
 
     document.querySelectorAll('.js-local-time[data-utc]').forEach(function(node) {

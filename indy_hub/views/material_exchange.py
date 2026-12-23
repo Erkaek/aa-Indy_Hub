@@ -950,22 +950,17 @@ def _ensure_buy_stock_refresh_started(config) -> dict:
     ttl_seconds = 10 * 60
     state = cache.get(progress_key) or {}
 
+    if state.get("retry_at", 0) > timezone.now().timestamp():
+        return state
     cooldown_until = cache.get(
         me_buy_stock_esi_cooldown_key(int(config.corporation_id))
     )
     if cooldown_until:
-        try:
-            retry_seconds = max(
-                0, int(float(cooldown_until) - timezone.now().timestamp())
-            )
-        except (TypeError, ValueError):
-            retry_seconds = int(ESI_DOWN_COOLDOWN_SECONDS)
-        retry_minutes = int((retry_seconds + 59) // 60)
         state = {
             "running": False,
             "finished": True,
             "error": "esi_down",
-            "retry_after_minutes": retry_minutes,
+            "retry_at": cooldown_until,
         }
         cache.set(progress_key, state, ttl_seconds)
         return state
@@ -2505,26 +2500,17 @@ def material_exchange_buy(request, tokens):
         or {}
     )
 
-    if request.method == "GET" and (needs_refresh or stock_version_refresh):
-        # The refreshed=1 guard prevents loops, but version migrations should override it.
-        if request.GET.get("refreshed") != "1" or stock_version_refresh:
-            buy_stock_progress = _ensure_buy_stock_refresh_started(config)
+    if (
+        request.method == "GET"
+        and (needs_refresh or stock_version_refresh)
+        and request.GET.get("refreshed") != "1"
+    ):
+        buy_stock_progress = _ensure_buy_stock_refresh_started(config)
     stock_refreshing = bool(buy_stock_progress.get("running"))
 
-    if buy_stock_progress.get("error") == "esi_down" and not buy_stock_progress.get(
-        "retry_after_minutes"
-    ):
-        cooldown_until = cache.get(
-            me_buy_stock_esi_cooldown_key(int(config.corporation_id))
-        )
-        if cooldown_until:
-            try:
-                retry_seconds = max(
-                    0, int(float(cooldown_until) - timezone.now().timestamp())
-                )
-            except (TypeError, ValueError):
-                retry_seconds = int(ESI_DOWN_COOLDOWN_SECONDS)
-            buy_stock_progress["retry_after_minutes"] = int((retry_seconds + 59) // 60)
+    if buy_stock_progress.get("retry_at"):
+        remaining = max(0, buy_stock_progress["retry_at"] - timezone.now().timestamp())
+        buy_stock_progress["retry_after_minutes"] = int((remaining + 59) // 60)
 
     # GET: ensure prices are populated if stock exists without prices
     base_stock_qs = config.stock_items.select_related("config").filter(quantity__gt=0)
@@ -2587,13 +2573,7 @@ def material_exchange_buy(request, tokens):
             ),
         )
 
-    buy_last_update = None
-    try:
-        candidates = [config.last_stock_sync, config.last_price_sync]
-        candidates = [dt for dt in candidates if dt]
-        buy_last_update = max(candidates) if candidates else None
-    except Exception:
-        buy_last_update = None
+    buy_last_update = config.last_stock_sync
 
     try:
         div_map, _div_scope_missing = get_corp_divisions_cached(
@@ -2666,7 +2646,7 @@ def material_exchange_sync_stock(request, tokens):
         return redirect("indy_hub:material_exchange_index")
 
     try:
-        sync_material_exchange_stock()
+        sync_material_exchange_stock(force_refresh=True)
         config = MaterialExchangeConfig.objects.first()
         messages.success(
             request,

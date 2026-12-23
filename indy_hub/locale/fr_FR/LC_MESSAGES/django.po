@@ -498,6 +498,42 @@ msgstr "Sélectionnez les quantités que vous souhaitez acheter."
 msgid "Totals update automatically based on your selections."
 msgstr "Les totaux sont mis à jour automatiquement selon vos sélections."
 
+#: templates/indy_hub/material_exchange/buy.html:67
+msgid "Unable to check the stock refresh. Quantities may be out of date."
+msgstr "Impossible de vérifier l’actualisation du stock. Les quantités affichées peuvent être obsolètes."
+
+#: templates/indy_hub/material_exchange/buy.html:76
+msgid "Last stock update"
+msgstr "Dernière mise à jour du stock"
+
+#: templates/indy_hub/material_exchange/buy.html:117
+msgid "ESI is temporarily unavailable."
+msgstr "ESI est temporairement indisponible."
+
+#: templates/indy_hub/material_exchange/buy.html:119
+msgid "ESI has temporarily limited inventory requests."
+msgstr "ESI limite temporairement les demandes d’inventaire."
+
+#: templates/indy_hub/material_exchange/buy.html:121
+msgid "Check the corporation asset token and character roles."
+msgstr "Vérifiez le jeton d’accès aux biens de la corporation et les rôles du personnage."
+
+#: templates/indy_hub/material_exchange/buy.html:123
+msgid "A complete corporation inventory was unavailable."
+msgstr "Impossible de récupérer l’inventaire complet de la corporation."
+
+#: templates/indy_hub/material_exchange/buy.html:125
+msgid "Stock refresh failed."
+msgstr "Échec de l’actualisation du stock."
+
+#: templates/indy_hub/material_exchange/buy.html:128
+msgid "No successful stock refresh has been recorded."
+msgstr "Le stock n’a encore jamais été synchronisé avec succès."
+
+#: templates/indy_hub/material_exchange/buy.html:130
+msgid "Stock is unchanged and may be out of date."
+msgstr "Le stock affiché est inchangé et peut être obsolète."
+
 #: templates/indy_hub/material_exchange/buy.html:108
 msgid "ESI is temporarily unavailable. Using cached stock."
 msgstr "ESI est temporairement indisponible. Le stock en cache est utilisé."
