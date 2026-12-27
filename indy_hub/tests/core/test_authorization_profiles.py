@@ -10,6 +10,7 @@ from unittest.mock import patch
 from django.contrib.auth.models import AnonymousUser, Permission, User
 from django.contrib.messages.storage.fallback import FallbackStorage
 from django.contrib.sessions.backends.db import SessionStore
+from django.core.cache import cache
 from django.http import Http404, HttpResponseRedirect
 from django.test import RequestFactory, SimpleTestCase, TestCase
 from django.urls import resolve, reverse
@@ -22,7 +23,9 @@ from esi.views import receive_callback
 
 # AA Example App
 from indy_hub import authorization as auth
+from indy_hub.models import CharacterRoles
 from indy_hub.tests.fixtures import create_raw_fixture
+from indy_hub.utils.token_status import token_management_live_cache_key
 from indy_hub.views import material_exchange_config as config
 from indy_hub.views import user as user_views
 
@@ -373,6 +376,148 @@ class AuthorizationFlowTests(TestCase):
                     self.assertEqual(user_views.token_management(request).url, expected)
                     self.assertNotIn("indy_hub_authorize_next", request.session)
                 self.assertTrue(Token.objects.filter(pk=token.pk).exists())
+
+    def _login_manager(self):
+        cache.clear()
+        self.addCleanup(cache.clear)
+        pilot = EveCharacter.objects.get(character_id=1_903_010)
+        self.corp.profile.main_character = pilot
+        self.corp.profile.save()
+        self.client.force_login(self.corp)
+        return pilot
+
+    def _authorize(self, route, token):
+        with patch(
+            "esi.views.sso.authorization_url",
+            return_value=("https://oauth.invalid/prepared", "test-state"),
+        ):
+            start = self.client.get(
+                reverse("indy_hub:" + route),
+                {"force": "1", "next": "/indy_hub/esi/?tab=profiles"},
+            )
+        self.assertEqual(start.url, "https://oauth.invalid/prepared")
+        with patch("esi.views.Token.objects.create_from_request", return_value=token):
+            response = self.client.get(
+                reverse("esi:callback"),
+                {"state": "test-state", "code": "test-code"},
+                follow=True,
+            )
+        self.assertEqual(response.redirect_chain[-1][0], "/indy_hub/esi/?tab=profiles")
+        self.assertEqual(response.status_code, 200)
+        return response
+
+    def _record_roles(self, pilot, roles):
+        CharacterRoles.objects.create(
+            character_id=pilot.character_id,
+            owner_user=self.corp,
+            corporation_id=pilot.corporation_id,
+            roles=roles,
+        )
+
+    def test_personal_and_passive_pages_never_replay_role_warnings(self):
+        pilot = self._login_manager()
+        self._record_roles(pilot, [])
+        token = self._token(BEFORE["authorize_all"], user=self.corp, character=pilot)
+        npc = self._character(self.corp, 1_903_101)
+        npc.corporation_id = 1_000_165
+        npc.save(update_fields=["corporation_id"])
+        self._record_roles(npc, [])
+        self._token(BEFORE["authorize_all"], user=self.corp, character=npc)
+        with (
+            patch(
+                "indy_hub.views.user.shared_client.fetch_character_corporation_roles"
+            ) as fetch,
+            patch("esi.managers.TokenQueryset.require_valid") as validate,
+        ):
+            page = self.client.get(reverse("indy_hub:esi_hub"))
+            refresh = self.client.get(
+                reverse("indy_hub:token_management_live_refresh"),
+                {"current_hash": page.context["token_management_live_hash"]},
+            )
+            cached = self.client.get(reverse("indy_hub:esi_hub"))
+        fetch.assert_not_called()
+        validate.assert_not_called()
+        self.assertTrue(refresh.json()["updated"])
+        self.assertFalse(refresh.json()["has_changes"])
+        payload = cache.get(token_management_live_cache_key(self.corp.pk))
+        self.assertFalse(payload.get("warnings"))
+        # Abandon Add corp, then authorize personal access in the same session.
+        self.client.get(reverse("indy_hub:authorize_corp_all"))
+        for response in [page, cached, self._authorize("authorize_all", token)]:
+            self.assertNotContains(response, "required corporation roles are missing")
+            self.assertNotContains(response, "Director or Factory Manager")
+            self.assertEqual(response.context["blueprint_token_count"], 2)
+        self.assertTrue(Token.objects.filter(pk=token.pk).exists())
+
+    def test_only_selected_character_warns_once_after_corporation_sso(self):
+        director = self._login_manager()
+        self._record_roles(director, ["Director"])
+        self._token(BEFORE["authorize_corp_all"], user=self.corp, character=director)
+        other = self._character(self.corp, 1_903_111)
+        self._record_roles(other, [])
+        self._token(BEFORE["authorize_all"], user=self.corp, character=other)
+        selected = self._character(self.corp, 1_903_112)
+        self._record_roles(selected, ["Accountant"])
+        self.assertTrue(
+            self.client.get(reverse("indy_hub:token_management_live_refresh")).json()[
+                "updated"
+            ]
+        )
+        for route in [
+            "authorize_corp_all",
+            "authorize_corp_jobs",
+            "authorize_corp_blueprints",
+        ]:
+            with self.subTest(route=route):
+                token = self._token(BEFORE[route], user=self.corp, character=selected)
+                response = self._authorize(route, token)
+                self.assertContains(response, "Director or Factory Manager", count=1)
+                self.assertNotContains(
+                    response, "required corporation roles are missing"
+                )
+                warnings = [
+                    str(m)
+                    for m in response.context["messages"]
+                    if m.level_tag == "warning"
+                ]
+                self.assertEqual(len(warnings), 1)
+                self.assertIn(selected.character_name, warnings[0])
+                self.assertNotIn(other.character_name, warnings[0])
+                self.assertIn(selected.corporation_name, warnings[0])
+                self.assertEqual(
+                    response.context["corporations"][0]["blueprint"]["character_id"],
+                    director.character_id,
+                )
+                self.assertTrue(Token.objects.filter(pk=token.pk).exists())
+                replay = self.client.get(response.redirect_chain[0][0], follow=True)
+                self.assertNotContains(replay, "Director or Factory Manager")
+
+    def test_corporation_sso_skips_npc_eligible_unverified_and_foreign_grants(self):
+        pilot = self._login_manager()
+        token = self._token(
+            BEFORE["authorize_corp_all"], user=self.corp, character=pilot
+        )
+        unknown = self._authorize("authorize_corp_all", token)
+        self.assertContains(unknown, "Roles unverified")
+        self.assertNotContains(unknown, "Director or Factory Manager")
+        self._record_roles(pilot, ["Factory_Manager"])
+        self.assertNotContains(
+            self._authorize("authorize_corp_all", token), "Director or Factory Manager"
+        )
+        CharacterRoles.objects.filter(character_id=pilot.character_id).update(roles=[])
+        foreign = self._token(BEFORE["authorize_corp_all"], character=pilot)
+        self.assertNotContains(
+            self._authorize("authorize_corp_all", foreign),
+            "Director or Factory Manager",
+        )
+        pilot.corporation_id = 1_000_165
+        pilot.save(update_fields=["corporation_id"])
+        CharacterRoles.objects.filter(character_id=pilot.character_id).update(
+            corporation_id=pilot.corporation_id
+        )
+        response = self._authorize("authorize_corp_all", token)
+        self.assertNotContains(response, "Director or Factory Manager")
+        self.assertNotContains(response, "required corporation roles are missing")
 
     def test_unknown_profiles_are_refused_before_sso(self):
         for helper, module in [

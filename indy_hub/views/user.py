@@ -108,17 +108,16 @@ User = get_user_model()
 logger = get_extension_logger(__name__)
 
 _TOKEN_MANAGEMENT_LIVE_CACHE_TTL_SECONDS = 300
+_CORP_CALLBACK_SESSION_KEY = "indy_hub_corporation_callback_id"
 
 
 def _token_management_payload_hash(
     *,
     corporations: list[dict[str, Any]],
-    warnings: list[dict[str, Any]],
     corporation_sharing: dict[str, Any] | None,
 ) -> str:
     payload = {
         "corporations": corporations,
-        "warnings": warnings,
         "corporation_sharing": corporation_sharing,
     }
     serialized = json.dumps(payload, sort_keys=True, default=str)
@@ -126,9 +125,8 @@ def _token_management_payload_hash(
 
 
 def _build_token_management_live_payload(user) -> dict[str, Any]:
-    full_corp_scope_status, corp_scope_warnings = _collect_corporation_scope_status(
+    full_corp_scope_status = _collect_corporation_scope_status(
         user,
-        include_warnings=True,
         allow_live_role_fetch=False,
         validate_tokens=False,
     )
@@ -148,12 +146,10 @@ def _build_token_management_live_payload(user) -> dict[str, Any]:
     )
     payload_hash = _token_management_payload_hash(
         corporations=corp_scope_status,
-        warnings=corp_scope_warnings,
         corporation_sharing=corporation_sharing,
     )
     return {
         "corporations": corp_scope_status,
-        "warnings": corp_scope_warnings,
         "corporation_sharing": corporation_sharing,
         "hash": payload_hash,
     }
@@ -2514,9 +2510,63 @@ def index(request):
     return render(request, "indy_hub/index.html", context)
 
 
+def _warn_on_corporation_role_refusal(request):
+    """Report only the character returned by this session's explicit corp consent."""
+    callback_id = request.session.get(_CORP_CALLBACK_SESSION_KEY)
+    if not callback_id or not request.user.has_perm(
+        authorization.CORPORATION_PERMISSION
+    ):
+        return
+
+    callback = (
+        CallbackRedirect.objects.select_related("token")
+        .filter(
+            pk=callback_id,
+            session_key=request.session.session_key,
+            url=request.path,
+            token__user=request.user,
+            token__scopes__name=CORP_ROLES_SCOPE,
+        )
+        .first()
+    )
+    if not callback:
+        return
+    request.session.pop(_CORP_CALLBACK_SESSION_KEY)
+    token = callback.token
+    ownership = (
+        CharacterOwnership.objects.select_related("character")
+        .filter(user=request.user, character__character_id=token.character_id)
+        .first()
+    )
+    if not ownership:
+        return
+    character = ownership.character
+    corp_id = character.corporation_id
+    # https://developers.eveonline.com/docs/guides/id-ranges/
+    if not corp_id or 1_000_000 <= corp_id < 2_000_000:
+        return
+
+    roles = _fetch_character_corporation_roles_with_token(
+        token, owner_user=request.user, corporation_id=corp_id, allow_remote_fetch=False
+    )
+    if roles is not None and roles.isdisjoint(REQUIRED_CORPORATION_ROLES):
+        messages.warning(
+            request,
+            _(
+                "%(character)s needs the Director or Factory Manager role to manage "
+                "%(corporation)s in Indy Hub. Choose a character with one of these roles."
+            )
+            % {
+                "character": character.character_name,
+                "corporation": character.corporation_name or str(corp_id),
+            },
+        )
+
+
 @indy_hub_access_required
 @login_required
 def legacy_token_management_redirect(request):
+    _warn_on_corporation_role_refusal(request)
     return redirect("indy_hub:esi_hub")
 
 
@@ -2539,44 +2589,14 @@ def token_management(request):
 
     if can_manage_corp:
         live_payload = cache.get(_token_management_live_cache_key(int(request.user.id)))
-        if isinstance(live_payload, dict):
-            corp_scope_status = list(live_payload.get("corporations") or [])
-            corp_scope_warnings = list(live_payload.get("warnings") or [])
-            corporation_sharing = live_payload.get("corporation_sharing")
-            token_management_live_hash = str(live_payload.get("hash") or "")
-        else:
-            (
-                full_corp_scope_status,
-                corp_scope_warnings,
-            ) = _collect_corporation_scope_status(
-                request.user,
-                include_warnings=True,
-                allow_live_role_fetch=False,
-                validate_tokens=False,
-            )
-            corp_scope_status = [
-                status
-                for status in full_corp_scope_status
-                if status.get("blueprint", {}).get("has_scope")
-                or status.get("jobs", {}).get("has_scope")
-                or status.get("has_director_role")
-                or status.get("roles_unavailable")
-            ]
-            corporation_sharing = build_corporation_sharing_context(
-                request.user,
-                allow_live_role_fetch=False,
-                validate_tokens=False,
-                corp_scope_status=full_corp_scope_status,
-            )
-            token_management_live_hash = _token_management_payload_hash(
-                corporations=corp_scope_status,
-                warnings=corp_scope_warnings,
-                corporation_sharing=corporation_sharing,
-            )
+        if not isinstance(live_payload, dict):
+            live_payload = _build_token_management_live_payload(request.user)
             token_management_live_refresh_needed = True
+        corp_scope_status = list(live_payload.get("corporations") or [])
+        corporation_sharing = live_payload.get("corporation_sharing")
+        token_management_live_hash = str(live_payload.get("hash") or "")
     else:
         corp_scope_status = []
-        corp_scope_warnings = []
         corporation_sharing = None
     if Token:
         try:
@@ -2695,52 +2715,6 @@ def token_management(request):
             }
         )
 
-    warning_payload: list[dict[str, str]] = []
-    if corp_scope_warnings:
-        seen_messages: set[str] = set()
-        for warning in corp_scope_warnings:
-            reason = warning.get("reason")
-            corp_name = (
-                warning.get("corporation_name")
-                or get_corporation_name(warning.get("corporation_id"))
-                or str(warning.get("corporation_id"))
-            )
-            character_name = (
-                warning.get("character_name")
-                or get_character_name(warning.get("character_id"))
-                or str(warning.get("character_id"))
-            )
-
-            if reason == "missing_roles_scope":
-                message = _(
-                    "%(character)s must authorize the corporation roles scope before Indy Hub can use corporation operations for %(corporation)s. The shared authorization is retained."
-                ) % {
-                    "character": character_name,
-                    "corporation": corp_name,
-                }
-                level = "warning"
-            elif reason == "missing_required_roles":
-                message = _(
-                    "Indy Hub cannot use %(character)s for %(corporation)s: required corporation roles are missing. The shared authorization is retained."
-                ) % {"character": character_name, "corporation": corp_name}
-                level = "warning"
-            elif reason == "roles_unavailable":
-                message = _(
-                    "Indy Hub could not verify corporation roles for %(corporation)s. The corporation is still listed, but scopes remain unverified."
-                ) % {
-                    "corporation": corp_name,
-                }
-                level = "warning"
-            else:
-                continue
-
-            if message in seen_messages:
-                continue
-            seen_messages.add(message)
-            warning_payload.append({"message": message, "level": level})
-
-    warning_payload_json = json.dumps(warning_payload) if warning_payload else ""
-
     required_character_scopes = character_required_scopes
     required_character_scopes_display = sorted(
         {
@@ -2809,9 +2783,6 @@ def token_management(request):
         "corp_jobs_scope_count": sum(
             1 for status in corp_scope_status if status["jobs"]["has_scope"]
         ),
-        "corp_role_warnings": warning_payload,
-        "corp_role_warning_payload_json": warning_payload_json,
-        "corp_role_warning_count": len(warning_payload),
         "token_management_live_hash": token_management_live_hash,
         "token_management_live_refresh_needed": token_management_live_refresh_needed,
         "token_management_live_refresh_url": reverse(
@@ -2906,11 +2877,21 @@ def _authorize_profile(
         return back()
     try:
         _stash_next_in_session(request, next_url)
-        return sso_redirect(
+        response = sso_redirect(
             request,
             scopes=" ".join(profile.scope_list()),
             return_to=profile.return_to,
         )
+        # django-esi replaces the session's callback on every new consent.
+        # Personal consent also requests roles, so scopes alone cannot identify intent.
+        request.session.pop(_CORP_CALLBACK_SESSION_KEY, None)
+        if authorization.CORPORATION_PERMISSION in profile.permissions:
+            request.session[_CORP_CALLBACK_SESSION_KEY] = (
+                CallbackRedirect.objects.filter(session_key=request.session.session_key)
+                .values_list("pk", flat=True)
+                .first()
+            )
+        return response
     except Exception as exc:
         logger.error("Error creating %s authorization: %s", profile_name, exc)
         messages.error(request, f"Error setting up {error_label} authorization: {exc}")
