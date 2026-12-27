@@ -16,14 +16,6 @@
     {% url 'indy_hub:index' as overview_url %}
     {% include "indy_hub/partials/page_header.html" with icon_class="fas fa-key" title=_("ESI") subtitle=_("Authorize the scopes Indy Hub needs for each character and corporation.") back_url=overview_url back_label=_("Back to Overview") %}
 
-    {% if corp_role_warnings %}
-        {% for warning in corp_role_warnings %}
-            <div class="alert alert-{{ warning.level }}" role="alert">
-                {{ warning.message }}
-            </div>
-        {% endfor %}
-    {% endif %}
-
     <section class="dashboard-section mb-4">
         <header class="section-heading">
             <div class="d-flex flex-wrap align-items-center justify-content-between gap-3">

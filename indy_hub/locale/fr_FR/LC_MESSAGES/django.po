@@ -2424,3 +2424,8 @@ msgstr "Dupliquer"
 #: templates/indy_hub/industry/structure_registry.html
 msgid "If your in-game rate differs, use Duplicate to save a personal tax profile and select that copy in Craft."
 msgstr "Si le taux affiché en jeu diffère, utilisez « Dupliquer » pour enregistrer vos propres taux, puis sélectionnez cette copie dans Craft."
+
+#: views/user.py
+#, python-format
+msgid "%(character)s needs the Director or Factory Manager role to manage %(corporation)s in Indy Hub. Choose a character with one of these roles."
+msgstr "Pour gérer %(corporation)s dans Indy Hub, %(character)s doit avoir le rôle Director ou Factory Manager. Choisissez un personnage qui possède l’un de ces rôles."
